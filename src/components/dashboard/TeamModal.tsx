@@ -351,11 +351,10 @@ export function TeamModal({ open, onClose, data, capabilities }: TeamModalProps)
               missingText="No repo linked to this team."
             />
             <StatusRow
-              label="GitHub token"
+              label="GitHub account"
               ok={capabilities.github}
-              okText="Branch, commit, PR and merge are enabled."
-              missingText="Submit and merge need a server token."
-              envName="GITHUB_TOKEN"
+              okText="Your GitHub account can open branches, commits, PRs and merges."
+              missingText="Sign in with GitHub again to connect your GitHub account."
             />
             <StatusRow
               label="AI integration agent"

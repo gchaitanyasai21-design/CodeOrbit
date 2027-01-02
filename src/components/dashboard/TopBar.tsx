@@ -55,7 +55,7 @@ export function TopBar({
   const repoUrl = repoLabel ? `https://github.com/${repoLabel}` : null
   const setupMissing: string[] = []
   if (!capabilities.repoConnected) setupMissing.push('GitHub repo')
-  if (!capabilities.github) setupMissing.push('GITHUB_TOKEN')
+  if (!capabilities.github) setupMissing.push('GitHub sign in')
   if (!capabilities.ai) setupMissing.push('GROQ_API_KEY or GEMINI_API_KEY')
 
   useEffect(() => {

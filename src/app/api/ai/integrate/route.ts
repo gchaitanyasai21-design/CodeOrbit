@@ -7,10 +7,10 @@ import {
   getRepoDefaultBranch,
   getRepoPaths,
   GitHubError,
-  isGitHubConfigured,
   openOrGetPullRequest,
   pushFilesToBranch,
   repoRefFromTeam,
+  requireGitHubToken,
   toGitHubErrorPayload,
   type CheckRunInfo
 } from '@/lib/github'
@@ -57,14 +57,15 @@ function parseScripts(raw: string | null): string | null {
 
 async function pollChecks(
   repo: { owner: string; repo: string },
-  prNumber: number
+  prNumber: number,
+  token: string
 ): Promise<{ checks: CheckRecord[]; status: CheckStatus }> {
   let checks: CheckRecord[] = []
   let status: CheckStatus = 'not_configured'
 
   for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt++) {
     try {
-      const result = await getPullRequestChecks(repo, prNumber)
+      const result = await getPullRequestChecks(repo, prNumber, token)
       checks = result.checks.map((run: CheckRunInfo) => ({
         name: run.name,
         status: run.status,
@@ -150,13 +151,9 @@ export async function POST(request: Request) {
     )
   }
 
-  if (!isGitHubConfigured()) {
-    return apiError(
-      'GitHub is not connected on the server. Add GITHUB_TOKEN to .env.local, then restart the server.',
-      503,
-      { code: 'github_not_configured' }
-    )
-  }
+  const github = await requireGitHubToken(supabase)
+  if (!github.ok) return github.response
+  const gitHubToken = github.token
 
   const { data: task } = await supabase
     .from('tasks')
@@ -220,12 +217,14 @@ export async function POST(request: Request) {
   const branchName = `integration/${moduleKey}-${submission.id.slice(0, 8)}`
 
   try {
-    const baseBranch = await getRepoDefaultBranch(repo)
+    const baseBranch = await getRepoDefaultBranch(repo, gitHubToken)
 
     const [baseContents, repoPaths, packageRaw] = await Promise.all([
-      Promise.all(submitted.map((file) => getFileContent(repo, file.path, baseBranch))),
-      getRepoPaths(repo, baseBranch),
-      getFileContent(repo, 'package.json', baseBranch)
+      Promise.all(
+        submitted.map((file) => getFileContent(repo, file.path, baseBranch, gitHubToken))
+      ),
+      getRepoPaths(repo, baseBranch, gitHubToken),
+      getFileContent(repo, 'package.json', baseBranch, gitHubToken)
     ])
 
     const plan = await adaptCode({
@@ -318,15 +317,20 @@ export async function POST(request: Request) {
 
     let pr: { number: number; html_url: string }
     try {
-      await pushFilesToBranch({
-        repo,
-        branch: branchName,
-        baseBranch,
-        commitMessage: `chore(integration): adapt "${task.title}" to ${baseBranch}`,
-        files: plan.files.map((file) => ({ path: file.path, content: file.content }))
-      })
+      await pushFilesToBranch(
+        {
+          repo,
+          branch: branchName,
+          baseBranch,
+          commitMessage: `chore(integration): adapt "${task.title}" to ${baseBranch}`,
+          files: plan.files.map((file) => ({ path: file.path, content: file.content }))
+        },
+        gitHubToken
+      )
 
-      pr = await openOrGetPullRequest(repo, {
+      pr = await openOrGetPullRequest(
+        repo,
+        {
         branch: branchName,
         base: baseBranch,
         title: `[Integration] ${task.title}`,
@@ -351,7 +355,9 @@ export async function POST(request: Request) {
         ]
           .filter((line) => line !== '')
           .join('\n')
-      })
+        },
+        gitHubToken
+      )
     } catch (cause) {
       const gh = toGitHubErrorPayload(cause)
       if (gh.code === 'github_no_changes') {
@@ -415,7 +421,7 @@ export async function POST(request: Request) {
       }`)
     }
 
-    const { checks, status: checkStatus } = await pollChecks(repo, pr.number)
+    const { checks, status: checkStatus } = await pollChecks(repo, pr.number, gitHubToken)
 
     let finalRunStatus: 'completed' | 'needs_human_decision' = 'completed'
     let decisionReason = plan.decisionReason

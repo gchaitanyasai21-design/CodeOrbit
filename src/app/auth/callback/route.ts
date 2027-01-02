@@ -53,10 +53,21 @@ export async function GET(request: Request) {
   }
 
   const supabase = createClient()
-  const { error } = await supabase.auth.exchangeCodeForSession(code)
+  const { data: exchanged, error } = await supabase.auth.exchangeCodeForSession(code)
 
   if (error) {
     return NextResponse.redirect(`${base}/login?error=auth_callback_failed`)
+  }
+
+  // Save this user's GitHub token so every GitHub call runs as their account.
+  const providerToken = exchanged.session?.provider_token
+  if (providerToken) {
+    const { error: tokenError } = await supabase.rpc('save_github_token', {
+      p_token: providerToken
+    })
+    if (tokenError) {
+      console.error('Could not save the GitHub token:', tokenError.message)
+    }
   }
 
   const {

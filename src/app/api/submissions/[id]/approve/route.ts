@@ -3,9 +3,9 @@ import { apiError, readJson, requireUser } from '@/lib/api'
 import {
   closePullRequest,
   deleteBranch,
-  isGitHubConfigured,
   mergePullRequest,
   repoRefFromTeam,
+  requireGitHubToken,
   toGitHubErrorPayload
 } from '@/lib/github'
 
@@ -81,17 +81,13 @@ export async function POST(request: Request, context: { params: { id: string } }
       code: 'repo_missing'
     })
   }
-  if (!isGitHubConfigured()) {
-    return apiError(
-      'GitHub is not connected on the server. Add GITHUB_TOKEN to .env.local, then restart the server.',
-      503,
-      { code: 'github_not_configured' }
-    )
-  }
+  const github = await requireGitHubToken(supabase)
+  if (!github.ok) return github.response
+  const gitHubToken = github.token
 
   try {
     // Merge the AI-adapted integration PR when it exists; otherwise the original PR.
-    await mergePullRequest(repo, mergePrNumber)
+    await mergePullRequest(repo, mergePrNumber, gitHubToken)
   } catch (cause) {
     const gh = toGitHubErrorPayload(cause)
     return apiError(gh.message, gh.status, {
@@ -157,14 +153,14 @@ export async function POST(request: Request, context: { params: { id: string } }
   if (integrationRun) {
     // Clean up the original PR and both branches. Best effort.
     if (submission.pr_number && submission.pr_number !== mergePrNumber) {
-      await closePullRequest(repo, submission.pr_number)
+      await closePullRequest(repo, submission.pr_number, gitHubToken)
     }
     if (integrationRun.branch_name) {
-      await deleteBranch(repo, integrationRun.branch_name)
+      await deleteBranch(repo, integrationRun.branch_name, gitHubToken)
     }
   }
   if (submission.branch_name) {
-    await deleteBranch(repo, submission.branch_name)
+    await deleteBranch(repo, submission.branch_name, gitHubToken)
   }
 
   return NextResponse.json({ submission: updatedSubmission, task: updatedTask })

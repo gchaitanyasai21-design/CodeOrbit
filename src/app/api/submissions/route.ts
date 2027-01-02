@@ -2,9 +2,9 @@ import { NextResponse } from 'next/server'
 import { apiError, readJson, requireUser } from '@/lib/api'
 import { isAiConfigured } from '@/lib/ai'
 import {
-  isGitHubConfigured,
   pushFilesAndOpenPr,
   repoRefFromTeam,
+  requireGitHubToken,
   toGitHubErrorPayload
 } from '@/lib/github'
 import { isModuleKey, moduleBranch } from '@/lib/types'
@@ -142,16 +142,9 @@ export async function POST(request: Request) {
     })
   }
 
-  if (!isGitHubConfigured()) {
-    return apiError(
-      'GitHub is not connected on the server. Add GITHUB_TOKEN to .env.local, then restart the server.',
-      503,
-      {
-        code: 'github_not_configured',
-        hint: 'Create a GitHub personal access token with "repo" scope and write access to the team repository.'
-      }
-    )
-  }
+  const github = await requireGitHubToken(supabase)
+  if (!github.ok) return github.response
+  const gitHubToken = github.token
 
   const moduleKey = task.module
   const moduleLabel = moduleRow?.name ?? task.module
@@ -184,7 +177,7 @@ export async function POST(request: Request) {
       ].join('\n'),
       commitMessage,
       files
-    })
+    }, gitHubToken)
   } catch (cause) {
     const gh = toGitHubErrorPayload(cause)
     return apiError(gh.message, gh.status, {

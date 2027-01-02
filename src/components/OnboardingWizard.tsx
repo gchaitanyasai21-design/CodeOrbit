@@ -360,7 +360,7 @@ export function OnboardingWizard() {
                   </p>
                 ) : repos.length === 0 ? (
                   <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-3 text-xs text-slate-500">
-                    No repositories found for the server GitHub token. Type the owner and name
+                    No repositories found for your GitHub account. Type the owner and name
                     below.
                   </p>
                 ) : (

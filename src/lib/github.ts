@@ -1,4 +1,7 @@
 import { Octokit } from 'octokit'
+import { NextResponse } from 'next/server'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Database } from '@/lib/database.types'
 
 export type RepoRef = { owner: string; repo: string }
 
@@ -23,24 +26,54 @@ export class GitHubError extends Error {
   }
 }
 
-/** True when a server-side GitHub token is present. */
-export function isGitHubConfigured(): boolean {
-  return (process.env.GITHUB_TOKEN ?? '').trim().length > 0
+export const GITHUB_REAUTH_CODE = 'github_reauth_required'
+
+const GITHUB_REAUTH_MESSAGE = 'GitHub is not connected to your account. Sign in with GitHub again.'
+const GITHUB_REAUTH_HINT =
+  'On the login page, click "Continue with GitHub" and allow the repo scope.'
+
+function reauthError(): GitHubError {
+  return new GitHubError(GITHUB_REAUTH_MESSAGE, {
+    status: 401,
+    code: GITHUB_REAUTH_CODE,
+    hint: GITHUB_REAUTH_HINT
+  })
 }
 
-function getClient(): Octokit {
-  const token = (process.env.GITHUB_TOKEN ?? '').trim()
-  if (!token) {
-    throw new GitHubError(
-      'GitHub is not connected on the server. Add GITHUB_TOKEN to .env.local and restart the server.',
-      {
-        status: 503,
-        code: 'github_not_configured',
-        hint: 'Create a GitHub personal access token with "repo" scope and write access to the team repository.'
-      }
-    )
+/** Reads the signed-in user's saved GitHub token. Throws a reauth error when missing. */
+export async function getGitHubToken(supabase: SupabaseClient<Database>): Promise<string> {
+  const { data, error } = await supabase.rpc('get_github_token')
+  const token = typeof data === 'string' ? data.trim() : ''
+  if (error || token.length < 10) throw reauthError()
+  return token
+}
+
+export type RequireGitHubResult =
+  | { ok: true; token: string }
+  | { ok: false; response: NextResponse }
+
+/** Gets the user's GitHub token or a ready JSON error response that asks to sign in again. */
+export async function requireGitHubToken(
+  supabase: SupabaseClient<Database>
+): Promise<RequireGitHubResult> {
+  try {
+    return { ok: true, token: await getGitHubToken(supabase) }
+  } catch (cause) {
+    const gh = toGitHubErrorPayload(cause)
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: gh.message, code: gh.code, ...(gh.hint ? { hint: gh.hint } : {}) },
+        { status: gh.status }
+      )
+    }
   }
-  return new Octokit({ auth: token, userAgent: 'codeorbit' })
+}
+
+function getClient(token: string): Octokit {
+  const trimmed = (token ?? '').trim()
+  if (trimmed.length < 10) throw reauthError()
+  return new Octokit({ auth: trimmed, userAgent: 'codeorbit' })
 }
 
 function statusOf(error: unknown): number {
@@ -76,10 +109,10 @@ export function toGitHubErrorPayload(cause: unknown): GitHubErrorPayload {
 
   if (status === 401) {
     return {
-      status: 502,
-      code: 'github_auth',
-      message: 'GitHub rejected the server token. Check GITHUB_TOKEN.',
-      hint: 'The token is invalid, expired or revoked.'
+      status: 401,
+      code: GITHUB_REAUTH_CODE,
+      message: 'GitHub rejected your sign in. Sign in with GitHub again.',
+      hint: GITHUB_REAUTH_HINT
     }
   }
 
@@ -94,7 +127,7 @@ export function toGitHubErrorPayload(cause: unknown): GitHubErrorPayload {
     return {
       status: 403,
       code: 'github_forbidden',
-      message: 'GitHub denied access. The token needs write access to this repository.',
+      message: 'GitHub denied access. Check that your GitHub account has write access to this repository.',
       hint: raw
     }
   }
@@ -314,9 +347,10 @@ async function buildPrDiff(
 /** Fetches the current pull request diff from GitHub. Returns null when unavailable. */
 export async function getPullRequestDiff(
   repo: RepoRef,
-  prNumber: number
+  prNumber: number,
+  token: string
 ): Promise<string | null> {
-  const octokit = getClient()
+  const octokit = getClient(token)
   return buildPrDiff(octokit, repo, prNumber)
 }
 
@@ -343,9 +377,10 @@ export type PushAndOpenPrResult = {
  * missing) and opens a pull request against the default branch.
  */
 export async function pushFilesAndOpenPr(
-  input: PushAndOpenPrInput
+  input: PushAndOpenPrInput,
+  token: string
 ): Promise<PushAndOpenPrResult> {
-  const octokit = getClient()
+  const octokit = getClient(token)
   const { owner, repo } = input.repo
 
   const repoInfo = await octokit.rest.repos.get({ owner, repo })
@@ -383,8 +418,8 @@ export async function pushFilesAndOpenPr(
 }
 
 /** Squash-merges a pull request. */
-export async function mergePullRequest(repo: RepoRef, prNumber: number): Promise<void> {
-  const octokit = getClient()
+export async function mergePullRequest(repo: RepoRef, prNumber: number, token: string): Promise<void> {
+  const octokit = getClient(token)
   await octokit.rest.pulls.merge({
     owner: repo.owner,
     repo: repo.repo,
@@ -394,9 +429,9 @@ export async function mergePullRequest(repo: RepoRef, prNumber: number): Promise
 }
 
 /** Closes a pull request. Best effort: failures are ignored. */
-export async function closePullRequest(repo: RepoRef, prNumber: number): Promise<void> {
+export async function closePullRequest(repo: RepoRef, prNumber: number, token: string): Promise<void> {
   try {
-    const octokit = getClient()
+    const octokit = getClient(token)
     await octokit.rest.pulls.update({
       owner: repo.owner,
       repo: repo.repo,
@@ -409,9 +444,9 @@ export async function closePullRequest(repo: RepoRef, prNumber: number): Promise
 }
 
 /** Deletes a branch. Best effort: failures are ignored. */
-export async function deleteBranch(repo: RepoRef, branch: string): Promise<void> {
+export async function deleteBranch(repo: RepoRef, branch: string, token: string): Promise<void> {
   try {
-    const octokit = getClient()
+    const octokit = getClient(token)
     await octokit.rest.git.deleteRef({
       owner: repo.owner,
       repo: repo.repo,
@@ -423,8 +458,8 @@ export async function deleteBranch(repo: RepoRef, branch: string): Promise<void>
 }
 
 /** Returns the repository default branch (usually "main"). */
-export async function getRepoDefaultBranch(repo: RepoRef): Promise<string> {
-  const octokit = getClient()
+export async function getRepoDefaultBranch(repo: RepoRef, token: string): Promise<string> {
+  const octokit = getClient(token)
   const { data } = await octokit.rest.repos.get({ owner: repo.owner, repo: repo.repo })
   return data.default_branch
 }
@@ -433,9 +468,10 @@ export async function getRepoDefaultBranch(repo: RepoRef): Promise<string> {
 export async function getFileContent(
   repo: RepoRef,
   path: string,
-  ref: string
+  ref: string,
+  token: string
 ): Promise<string | null> {
-  const octokit = getClient()
+  const octokit = getClient(token)
   try {
     const { data } = await octokit.rest.repos.getContent({
       owner: repo.owner,
@@ -452,8 +488,8 @@ export async function getFileContent(
 }
 
 /** Lists file paths on a branch (up to 300 entries). Best effort. */
-export async function getRepoPaths(repo: RepoRef, ref: string): Promise<string[]> {
-  const octokit = getClient()
+export async function getRepoPaths(repo: RepoRef, ref: string, token: string): Promise<string[]> {
+  const octokit = getClient(token)
   try {
     const { data } = await octokit.rest.git.getTree({
       owner: repo.owner,
@@ -479,8 +515,8 @@ export type PushFilesToBranchInput = {
 }
 
 /** Creates the branch from the base branch when missing, then commits files to it. */
-export async function pushFilesToBranch(input: PushFilesToBranchInput): Promise<void> {
-  const octokit = getClient()
+export async function pushFilesToBranch(input: PushFilesToBranchInput, token: string): Promise<void> {
+  const octokit = getClient(token)
   await ensureBranch(octokit, input.repo, input.branch, input.baseBranch)
   for (const file of input.files) {
     await upsertFile(
@@ -497,9 +533,10 @@ export async function pushFilesToBranch(input: PushFilesToBranchInput): Promise<
 /** Opens a pull request, or returns the open one for the same branch. */
 export async function openOrGetPullRequest(
   repo: RepoRef,
-  input: { branch: string; base: string; title: string; body: string }
+  input: { branch: string; base: string; title: string; body: string },
+  token: string
 ): Promise<{ number: number; html_url: string }> {
-  const octokit = getClient()
+  const octokit = getClient(token)
   return openPullRequest(octokit, repo, input)
 }
 
@@ -513,9 +550,10 @@ export type CheckRunInfo = {
 /** Reads the GitHub Actions check runs for a pull request head commit. */
 export async function getPullRequestChecks(
   repo: RepoRef,
-  prNumber: number
+  prNumber: number,
+  token: string
 ): Promise<{ headSha: string; checks: CheckRunInfo[] }> {
-  const octokit = getClient()
+  const octokit = getClient(token)
   const { data: pr } = await octokit.rest.pulls.get({
     owner: repo.owner,
     repo: repo.repo,
@@ -550,9 +588,9 @@ export type GitHubRepoSummary = {
   url: string
 }
 
-/** Lists repositories the server GitHub token can reach (for the repo picker). */
-export async function listUserRepos(): Promise<GitHubRepoSummary[]> {
-  const octokit = getClient()
+/** Lists repositories the signed-in user's GitHub token can reach (for the repo picker). */
+export async function listUserRepos(token: string): Promise<GitHubRepoSummary[]> {
+  const octokit = getClient(token)
   const { data } = await octokit.rest.repos.listForAuthenticatedUser({
     affiliation: 'owner,collaborator,organization_member',
     sort: 'updated',
@@ -576,9 +614,9 @@ export type RepoVerification = {
   isPrivate: boolean
 }
 
-/** Checks that a repository exists and the token can reach it. Throws GitHubError otherwise. */
-export async function verifyRepo(repo: RepoRef): Promise<RepoVerification> {
-  const octokit = getClient()
+/** Checks that a repository exists and the user's token can reach it. Throws GitHubError otherwise. */
+export async function verifyRepo(repo: RepoRef, token: string): Promise<RepoVerification> {
+  const octokit = getClient(token)
   try {
     const { data } = await octokit.rest.repos.get({ owner: repo.owner, repo: repo.repo })
     return {
@@ -589,13 +627,13 @@ export async function verifyRepo(repo: RepoRef): Promise<RepoVerification> {
   } catch (error) {
     if (statusOf(error) === 404) {
       throw new GitHubError(
-        `Repository ${repo.owner}/${repo.repo} was not found on GitHub. Pick a repository from the list.`,
+        `Repository ${repo.owner}/${repo.repo} was not found on your GitHub account. Pick a repository from the list.`,
         { status: 404, code: 'repo_not_found' }
       )
     }
     if (statusOf(error) === 403) {
       throw new GitHubError(
-        `The GitHub token can not access ${repo.owner}/${repo.repo}. Pick a repository it can reach.`,
+        `Your GitHub account can not access ${repo.owner}/${repo.repo}. Pick a repository it can reach.`,
         { status: 403, code: 'github_forbidden' }
       )
     }

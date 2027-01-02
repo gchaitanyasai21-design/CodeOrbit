@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server'
 import { apiError, requireUser } from '@/lib/api'
 import {
   getPullRequestChecks,
-  isGitHubConfigured,
   repoRefFromTeam,
+  requireGitHubToken,
   toGitHubErrorPayload
 } from '@/lib/github'
 import { evaluateChecks, type CheckRecord } from '@/lib/integration'
@@ -64,17 +64,12 @@ export async function POST(_request: Request, context: { params: { id: string } 
   if (!repo) {
     return apiError('This team has no GitHub repository connected.', 400, { code: 'repo_missing' })
   }
-  if (!isGitHubConfigured()) {
-    return apiError(
-      'GitHub is not connected on the server. Add GITHUB_TOKEN to .env.local, then restart the server.',
-      503,
-      { code: 'github_not_configured' }
-    )
-  }
+  const github = await requireGitHubToken(supabase)
+  if (!github.ok) return github.response
 
   let checks: CheckRecord[]
   try {
-    const result = await getPullRequestChecks(repo, run.pr_number)
+    const result = await getPullRequestChecks(repo, run.pr_number, github.token)
     checks = result.checks.map((item) => ({
       name: item.name,
       status: item.status,

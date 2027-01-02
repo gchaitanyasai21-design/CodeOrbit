@@ -321,6 +321,24 @@ export type Database = {
         }
         Relationships: []
       }
+      github_tokens: {
+        Row: {
+          user_id: string
+          access_token: string
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          access_token: string
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          access_token?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       activity_events: {
         Row: {
           id: string
@@ -390,6 +408,20 @@ export type Database = {
           p_module?: string | null
         }
         Returns: string
+      }
+      save_github_token: {
+        Args: {
+          p_token: string
+        }
+        Returns: undefined
+      }
+      get_github_token: {
+        Args: Record<string, never>
+        Returns: string | null
+      }
+      clear_github_token: {
+        Args: Record<string, never>
+        Returns: undefined
       }
     }
     Enums: Record<string, never>

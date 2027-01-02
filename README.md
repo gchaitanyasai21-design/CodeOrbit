@@ -22,9 +22,8 @@ Groq and Google Gemini (OpenAI-compatible APIs) · Vercel.
 | --- | --- | --- |
 | Node.js 20 or newer | https://nodejs.org | Local development and build |
 | Supabase project (URL + anon key) | https://supabase.com/dashboard → your project → **Project Settings → API** | Auth, database, realtime |
-| Supabase SQL migrations | `supabase/migrations/0001_init.sql`, `0002_workflow.sql`, `0003_integration.sql` | Run all three in **SQL Editor**, in order |
-| GitHub OAuth App | https://github.com/settings/developers → **New OAuth App** | "Continue with GitHub" sign in |
-| GitHub personal access token (`repo` scope) | https://github.com/settings/tokens | Branch, commit, pull request, merge |
+| Supabase SQL migrations | `supabase/migrations/0001_init.sql` to `0006_github_tokens.sql` | Run all six in **SQL Editor**, in order |
+| GitHub OAuth App | https://github.com/settings/developers → **New OAuth App** | "Continue with GitHub" sign in and per-user GitHub access |
 | Groq API key (free tier) | https://console.groq.com → **API Keys** | AI integration agent (first choice) |
 | Google Gemini API key (free tier, optional) | https://aistudio.google.com/apikey | AI integration agent fallback when Groq fails |
 | Validation workflow file | `templates/codeorbit-validate.yml` | Copy to `.github/workflows/` in the team repo |
@@ -39,12 +38,18 @@ Groq and Google Gemini (OpenAI-compatible APIs) · Vercel.
 - In Supabase: **Authentication → URL Configuration → Redirect URLs** → add
   `http://localhost:3000/auth/callback` (and later `https://<your-domain>/auth/callback`).
 
-### GitHub token
+### GitHub access
 
-The token belongs to a GitHub account that can push to the team repo and open/merge
-pull requests. Fine-grained token: give it **Contents: Read and write**,
-**Pull requests: Read and write** and **Metadata: Read** on the team repo. Classic
-token: enable the `repo` scope. Set it as `GITHUB_TOKEN` (server only).
+Each user signs in with GitHub, and CodeOrbit saves that user's GitHub token on the
+server. The repo picker lists that user's repositories. Commits, pull requests,
+merges and checks run as that user. The login asks for the `repo` scope.
+
+If a user's token is missing or rejected, the app asks them to sign in with GitHub
+again. Signing out of CodeOrbit removes the saved token.
+
+To sign in with a second GitHub account, use a private window or another browser.
+The "Switch GitHub account" button on the login page signs out of CodeOrbit and opens
+the GitHub sign out page.
 
 The repo must have at least one commit on its default branch. CodeOrbit creates
 `feature/database`, `feature/uiux`, `feature/api` or `feature/prototype` from the
@@ -72,18 +77,18 @@ cp .env.local.example .env.local
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | No | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | No | Supabase anon public key |
-| `GITHUB_TOKEN` | **Yes** | GitHub token for branch/commit/PR/merge |
 | `GROQ_API_KEY` | **Yes** | Free Groq API key for the AI integration agent (first choice). Set this key or `GEMINI_API_KEY` (or both). |
 | `AI_MODEL` | No | Optional Groq model override (default `openai/gpt-oss-120b`) |
 | `GEMINI_API_KEY` | No | Free Google Gemini API key. Used as fallback when Groq fails. |
 | `GEMINI_MODEL` | No | Optional Gemini model override (default `gemini-3.5-flash-lite`) |
 
-Only `NEXT_PUBLIC_*` values reach the browser. GitHub and AI keys stay on the server
-and are never sent to the client.
+Only `NEXT_PUBLIC_*` values reach the browser. GitHub tokens and AI keys stay on the
+server and are never sent to the client.
 
 If Supabase keys are missing, API routes return HTTP 503 with a clear JSON error
-(`{ "error": "...", "code": "supabase_not_configured" }`). If `GITHUB_TOKEN` is missing,
-submit/merge routes return 503 `github_not_configured`. If no AI key is set,
+(`{ "error": "...", "code": "supabase_not_configured" }`). If a user has no GitHub
+token, or GitHub rejects it, routes return 401 `github_reauth_required` and the user
+must sign in with GitHub again. If no AI key is set,
 `/api/ai/integrate` returns 503 `ai_not_configured`; submissions still open a pull
 request and wait for the lead. Free tiers limit requests per minute, tokens per minute
 and requests per day. The agent tries providers in this order: Groq first, then Google
@@ -110,8 +115,14 @@ Open the Supabase **SQL Editor** and run, in this order:
 3. `supabase/migrations/0003_integration.sql` — `integration_runs` table (adapted
    files, summary, issues, PR link, GitHub Actions checks), row level security and
    realtime.
+4. `supabase/migrations/0004_teams_modules.sql` — custom team modules (`team_modules`)
+   and team settings.
+5. `supabase/migrations/0005_delete_policies.sql` — delete policies for safe task,
+   module and team removal.
+6. `supabase/migrations/0006_github_tokens.sql` — per-user GitHub tokens
+   (`github_tokens`) and the functions that save and read them.
 
-All three files are idempotent (safe to run again).
+All six files are idempotent (safe to run again).
 
 ---
 
@@ -240,7 +251,7 @@ src/
     realtime.ts              Channel name, presence types
     review.ts                Diff + AI issue parsing
     workspace.ts             Draft paths, languages, validators
-supabase/migrations/         0001_init.sql, 0002_workflow.sql, 0003_integration.sql
+supabase/migrations/         0001 to 0006 SQL migrations
 templates/                  codeorbit-validate.yml (copy to team repo)
 ```
 

@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { isSupabaseConfigured } from '@/lib/env'
-import { isGitHubConfigured } from '@/lib/github'
 import { isAiConfigured } from '@/lib/ai'
 import { DashboardShell } from '@/components/dashboard/DashboardShell'
 import type {
@@ -169,8 +168,10 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     }
   }
 
+  const { data: githubToken } = await supabase.rpc('get_github_token')
+
   const capabilities: Capabilities = {
-    github: isGitHubConfigured(),
+    github: typeof githubToken === 'string' && githubToken.trim().length >= 10,
     ai: isAiConfigured(),
     repoConnected: Boolean(team.repo_owner && team.repo_name)
   }

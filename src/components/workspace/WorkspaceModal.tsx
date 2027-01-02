@@ -916,7 +916,7 @@ export function WorkspaceModal({
                           ? 'Creating branch, committing files, opening PR and starting AI integration…'
                           : capabilities.github
                             ? `Submitting opens a PR on ${meta.branch} and starts the AI integration agent.`
-                            : 'GITHUB_TOKEN is not set on the server. Fix setup before submitting.'}
+                            : 'Your GitHub sign in is missing. Sign in with GitHub again before submitting.'}
                       </p>
                       <button
                         type="button"

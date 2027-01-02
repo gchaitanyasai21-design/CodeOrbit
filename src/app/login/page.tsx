@@ -8,7 +8,9 @@ import { getSupabaseConfig, isSupabaseConfigured } from '@/lib/env'
 
 export default function LoginPage() {
   const [loading, setLoading] = useState(false)
+  const [switching, setSwitching] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const configured = isSupabaseConfigured()
 
   useEffect(() => {
@@ -20,6 +22,39 @@ export default function LoginPage() {
       setError('Supabase is not configured yet. Add your keys to .env.local.')
     }
   }, [])
+
+  async function handleSwitchAccount() {
+    if (switching) return
+    setError(null)
+    setNotice(null)
+    setSwitching(true)
+
+    // Open a blank tab first, so the browser does not block it after the async sign out.
+    const popup = window.open('', '_blank')
+    if (popup) popup.opener = null
+
+    try {
+      if (configured) {
+        const { url, anonKey } = getSupabaseConfig()
+        const supabase = createBrowserClient(url, anonKey)
+        await supabase.auth.signOut()
+      }
+    } catch {
+      // Local sign out failed: the GitHub sign out page still helps.
+    }
+
+    if (popup && !popup.closed) {
+      popup.location.href = 'https://github.com/logout'
+      setNotice(
+        'GitHub sign out is open in a new tab. Finish the sign out there, then come back to this tab and click Continue with GitHub.'
+      )
+      setSwitching(false)
+      return
+    }
+
+    // Popup blocked: open the GitHub sign out page in this tab.
+    window.location.href = 'https://github.com/logout'
+  }
 
   async function handleGitHubSignIn() {
     setError(null)
@@ -114,6 +149,29 @@ export default function LoginPage() {
               </>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={handleSwitchAccount}
+            disabled={switching}
+            className="btn-ghost mt-3 w-full border border-white/10 !py-3 text-[14px]"
+          >
+            {switching ? 'Opening GitHub sign out…' : 'Switch GitHub account'}
+          </button>
+
+          {notice && (
+            <p
+              role="status"
+              className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs leading-relaxed text-slate-300"
+            >
+              {notice}
+            </p>
+          )}
+
+          <p className="mt-3 px-1 text-center text-xs leading-relaxed text-slate-500">
+            GitHub reuses the account that is already signed in to this browser. To sign in with a
+            second GitHub account, use a private window or another browser.
+          </p>
 
           {error && (
             <p

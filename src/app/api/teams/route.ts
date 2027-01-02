@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { apiError, readJson, requireUser } from '@/lib/api'
-import { isGitHubConfigured, toGitHubErrorPayload, verifyRepo } from '@/lib/github'
+import { requireGitHubToken, toGitHubErrorPayload, verifyRepo } from '@/lib/github'
 
 const REPO_PART = /^[A-Za-z0-9_.-]{1,100}$/
 
@@ -52,24 +52,25 @@ export async function POST(request: Request) {
     return apiError('Check the highlighted fields.', 400, { code: 'invalid_fields', fields })
   }
 
+  const github = await requireGitHubToken(supabase)
+  if (!github.ok) return github.response
+
   // Check the repository before saving, so a wrong name gives a clear message.
-  if (isGitHubConfigured()) {
-    try {
-      const info = await verifyRepo({ owner, repo })
-      if (!info.canPush) {
-        return apiError(
-          `The GitHub token can read ${owner}/${repo}, but it can not push. Pick a repository with write access.`,
-          403,
-          { code: 'repo_no_write', fields: { repo_name: 'No write access to this repository.' } }
-        )
-      }
-    } catch (cause) {
-      const gh = toGitHubErrorPayload(cause)
-      return apiError(gh.message, gh.status, {
-        code: gh.code,
-        fields: { repo_name: gh.message }
-      })
+  try {
+    const info = await verifyRepo({ owner, repo }, github.token)
+    if (!info.canPush) {
+      return apiError(
+        `Your GitHub account can read ${owner}/${repo}, but it can not push. Pick a repository with write access.`,
+        403,
+        { code: 'repo_no_write', fields: { repo_name: 'No write access to this repository.' } }
+      )
     }
+  } catch (cause) {
+    const gh = toGitHubErrorPayload(cause)
+    return apiError(gh.message, gh.status, {
+      code: gh.code,
+      fields: { repo_name: gh.message }
+    })
   }
 
   const { data, error } = await supabase.rpc('create_team', {

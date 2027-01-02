@@ -3,8 +3,8 @@ import { apiError, readJson, requireUser } from '@/lib/api'
 import {
   closePullRequest,
   deleteBranch,
-  isGitHubConfigured,
-  repoRefFromTeam
+  repoRefFromTeam,
+  requireGitHubToken
 } from '@/lib/github'
 
 export async function POST(request: Request, context: { params: { id: string } }) {
@@ -112,7 +112,10 @@ export async function POST(request: Request, context: { params: { id: string } }
   }
 
   // Close the pull requests so the next submission opens a fresh one.
-  if ((submission.pr_number || integrationRun?.pr_number) && isGitHubConfigured()) {
+  if (submission.pr_number || integrationRun?.pr_number) {
+    const github = await requireGitHubToken(supabase)
+    if (!github.ok) return NextResponse.json({ submission: updatedSubmission, task: updatedTask })
+    const gitHubToken = github.token
     const { data: team } = await supabase
       .from('teams')
       .select('repo_owner, repo_name')
@@ -121,13 +124,13 @@ export async function POST(request: Request, context: { params: { id: string } }
     const repo = team ? repoRefFromTeam(team) : null
     if (repo) {
       if (submission.pr_number) {
-        await closePullRequest(repo, submission.pr_number)
+        await closePullRequest(repo, submission.pr_number, gitHubToken)
       }
       if (integrationRun?.pr_number && integrationRun.pr_number !== submission.pr_number) {
-        await closePullRequest(repo, integrationRun.pr_number)
+        await closePullRequest(repo, integrationRun.pr_number, gitHubToken)
       }
       if (integrationRun?.branch_name) {
-        await deleteBranch(repo, integrationRun.branch_name)
+        await deleteBranch(repo, integrationRun.branch_name, gitHubToken)
       }
     }
   }
