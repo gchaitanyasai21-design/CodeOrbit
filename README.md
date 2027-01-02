@@ -22,7 +22,7 @@ Groq and Google Gemini (OpenAI-compatible APIs) · Vercel.
 | --- | --- | --- |
 | Node.js 20 or newer | https://nodejs.org | Local development and build |
 | Supabase project (URL + anon key) | https://supabase.com/dashboard → your project → **Project Settings → API** | Auth, database, realtime |
-| Supabase SQL migrations | `supabase/migrations/0001_init.sql` to `0006_github_tokens.sql` | Run all six in **SQL Editor**, in order |
+| Supabase SQL migrations | `supabase/migrations/0001_init.sql` to `0007_encrypt_github_tokens.sql` | Run all seven in **SQL Editor**, in order |
 | GitHub OAuth App | https://github.com/settings/developers → **New OAuth App** | "Continue with GitHub" sign in and per-user GitHub access |
 | Groq API key (free tier) | https://console.groq.com → **API Keys** | AI integration agent (first choice) |
 | Google Gemini API key (free tier, optional) | https://aistudio.google.com/apikey | AI integration agent fallback when Groq fails |
@@ -41,8 +41,9 @@ Groq and Google Gemini (OpenAI-compatible APIs) · Vercel.
 ### GitHub access
 
 Each user signs in with GitHub, and CodeOrbit saves that user's GitHub token on the
-server. The repo picker lists that user's repositories. Commits, pull requests,
-merges and checks run as that user. The login asks for the `repo` scope.
+server. The token is encrypted in the database and is only readable through the
+signed-in user's session. The repo picker lists that user's repositories. Commits,
+pull requests, merges and checks run as that user. The login asks for the `repo` scope.
 
 If a user's token is missing or rejected, the app asks them to sign in with GitHub
 again. Signing out of CodeOrbit removes the saved token.
@@ -121,8 +122,10 @@ Open the Supabase **SQL Editor** and run, in this order:
    module and team removal.
 6. `supabase/migrations/0006_github_tokens.sql` — per-user GitHub tokens
    (`github_tokens`) and the functions that save and read them.
+7. `supabase/migrations/0007_encrypt_github_tokens.sql` — encrypts saved GitHub
+   tokens at rest (pgcrypto, key in the private `app_secrets` table).
 
-All six files are idempotent (safe to run again).
+All seven files are idempotent (safe to run again).
 
 ---
 
@@ -251,7 +254,7 @@ src/
     realtime.ts              Channel name, presence types
     review.ts                Diff + AI issue parsing
     workspace.ts             Draft paths, languages, validators
-supabase/migrations/         0001 to 0006 SQL migrations
+supabase/migrations/         0001 to 0007 SQL migrations
 templates/                  codeorbit-validate.yml (copy to team repo)
 ```
 
