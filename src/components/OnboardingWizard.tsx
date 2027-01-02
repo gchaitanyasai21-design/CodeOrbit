@@ -1,11 +1,21 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Logo } from '@/components/Logo'
+import { MAX_TEAM_MEMBERS } from '@/lib/types'
 
 type Mode = 'create' | 'join'
+
+type RepoOption = {
+  fullName: string
+  owner: string
+  name: string
+  isPrivate: boolean
+  defaultBranch: string
+  url: string
+}
 
 export function OnboardingWizard() {
   const router = useRouter()
@@ -19,10 +29,74 @@ export function OnboardingWizard() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [submitting, setSubmitting] = useState(false)
 
+  const [repos, setRepos] = useState<RepoOption[]>([])
+  const [reposLoading, setReposLoading] = useState(false)
+  const [reposError, setReposError] = useState<string | null>(null)
+  const [repoQuery, setRepoQuery] = useState('')
+
+  // Load the repository list when the create form opens step 2.
+  useEffect(() => {
+    if (step !== 2 || mode !== 'create') return
+    let cancelled = false
+    setReposLoading(true)
+    setReposError(null)
+
+    void (async () => {
+      try {
+        const response = await fetch('/api/github/repos', { cache: 'no-store' })
+        const payload = (await response.json().catch(() => ({}))) as {
+          repos?: RepoOption[]
+          error?: string
+        }
+        if (cancelled) return
+        if (!response.ok || !Array.isArray(payload.repos)) {
+          setReposError(
+            typeof payload.error === 'string'
+              ? payload.error
+              : 'Could not load your repositories. You can still type the name below.'
+          )
+          setRepos([])
+          return
+        }
+        setRepos(payload.repos)
+      } catch {
+        if (!cancelled) {
+          setReposError('Network error. Could not load repositories. You can still type the name below.')
+        }
+      } finally {
+        if (!cancelled) setReposLoading(false)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [step, mode])
+
+  const filteredRepos = useMemo(() => {
+    const query = repoQuery.trim().toLowerCase()
+    if (!query) return repos
+    return repos.filter((repo) => repo.fullName.toLowerCase().includes(query))
+  }, [repos, repoQuery])
+
+  const selectedFullName = repoOwner && repoName ? `${repoOwner}/${repoName}` : null
+
   function chooseMode(next: Mode) {
     setMode(next)
     setError(null)
     setFieldErrors({})
+  }
+
+  function chooseRepo(repo: RepoOption) {
+    setRepoOwner(repo.owner)
+    setRepoName(repo.name)
+    setError(null)
+    setFieldErrors((current) => {
+      const next = { ...current }
+      delete next.repo_owner
+      delete next.repo_name
+      return next
+    })
   }
 
   function goToStepTwo() {
@@ -45,6 +119,16 @@ export function OnboardingWizard() {
     setFieldErrors({})
 
     try {
+      if (mode === 'create') {
+        const trimmedOwner = repoOwner.trim()
+        const trimmedName = repoName.trim()
+        if (!trimmedOwner || !trimmedName) {
+          setError('Pick a repository from the list or type the owner and name.')
+          setSubmitting(false)
+          return
+        }
+      }
+
       const endpoint = mode === 'create' ? '/api/teams' : '/api/teams/join'
       const payload =
         mode === 'create'
@@ -58,6 +142,8 @@ export function OnboardingWizard() {
       })
 
       const data = (await response.json().catch(() => ({}))) as {
+        team?: { id?: string }
+        team_id?: string
         error?: string
         fields?: Record<string, string>
       }
@@ -69,7 +155,8 @@ export function OnboardingWizard() {
         return
       }
 
-      router.replace('/dashboard')
+      const teamId = data.team?.id ?? data.team_id
+      router.replace(teamId ? `/dashboard?team=${encodeURIComponent(teamId)}` : '/dashboard')
       router.refresh()
     } catch {
       setError('Network error. Check your connection and try again.')
@@ -89,7 +176,7 @@ export function OnboardingWizard() {
       />
 
       <header className="relative z-10 flex items-center justify-between px-6 py-6">
-        <Logo href="/dashboard" />
+        <Logo href="/teams" />
         <form action="/auth/signout" method="post">
           <button type="submit" className="text-sm text-slate-400 transition hover:text-white">
             Sign out
@@ -136,7 +223,8 @@ export function OnboardingWizard() {
                 Create or join a team
               </h1>
               <p className="mt-1.5 text-sm text-slate-400">
-                One team holds one project repo and up to 4 members.
+                One team holds one project repo and up to {MAX_TEAM_MEMBERS} members. Add custom
+                modules after you open the team.
               </p>
 
               <div className="mt-6 grid grid-cols-2 gap-3" role="radiogroup" aria-label="Team action">
@@ -217,7 +305,7 @@ export function OnboardingWizard() {
               )}
 
               <div className="mt-6 flex items-center justify-between">
-                <Link href="/" className="text-sm text-slate-400 transition hover:text-white">
+                <Link href="/teams" className="text-sm text-slate-400 transition hover:text-white">
                   Back
                 </Link>
                 <button type="button" onClick={goToStepTwo} className="btn-primary">
@@ -236,10 +324,98 @@ export function OnboardingWizard() {
                 Connect your GitHub repo
               </h1>
               <p className="mt-1.5 text-sm text-slate-400">
-                One GitHub repo per team. The main branch is the center hub on your canvas.
+                Pick a repository from your GitHub account or type it manually. CodeOrbit checks it
+                before saving.
               </p>
 
-              <div className="mt-6 grid gap-4 sm:grid-cols-2">
+              <div className="mt-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
+                    Your repositories
+                  </span>
+                  {repos.length > 0 && (
+                    <span className="text-[11px] text-slate-500">{repos.length} found</span>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  value={repoQuery}
+                  onChange={(event) => setRepoQuery(event.target.value)}
+                  placeholder="Search repositories…"
+                  aria-label="Search repositories"
+                  className="input mt-2"
+                />
+
+                {reposLoading ? (
+                  <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-3 text-xs text-slate-400">
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/20 border-t-accent-bright" />
+                    Loading repositories from GitHub…
+                  </div>
+                ) : reposError ? (
+                  <p
+                    role="alert"
+                    className="mt-3 rounded-xl border border-status-yellow/25 bg-status-yellow/10 px-3.5 py-2.5 text-xs leading-relaxed text-status-yellow"
+                  >
+                    {reposError}
+                  </p>
+                ) : repos.length === 0 ? (
+                  <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-3 text-xs text-slate-500">
+                    No repositories found for the server GitHub token. Type the owner and name
+                    below.
+                  </p>
+                ) : (
+                  <ul className="mt-3 max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                    {filteredRepos.length === 0 ? (
+                      <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-3 text-xs text-slate-500">
+                        No repository matches “{repoQuery}”.
+                      </li>
+                    ) : (
+                      filteredRepos.map((repo) => {
+                        const selected = selectedFullName === repo.fullName
+                        return (
+                          <li key={repo.fullName}>
+                            <button
+                              type="button"
+                              onClick={() => chooseRepo(repo)}
+                              aria-pressed={selected}
+                              className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
+                                selected
+                                  ? 'border-accent/60 bg-accent/10'
+                                  : 'border-white/10 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]'
+                              }`}
+                            >
+                              <span className="min-w-0">
+                                <span className="block truncate font-mono text-xs text-slate-100">
+                                  {repo.fullName}
+                                </span>
+                                <span className="mt-0.5 block text-[10px] text-slate-500">
+                                  {repo.isPrivate ? 'Private' : 'Public'} · default branch{' '}
+                                  {repo.defaultBranch}
+                                </span>
+                              </span>
+                              {selected && (
+                                <span className="shrink-0 rounded-full border border-accent/40 bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent-soft">
+                                  Selected
+                                </span>
+                              )}
+                            </button>
+                          </li>
+                        )
+                      })
+                    )}
+                  </ul>
+                )}
+              </div>
+
+              <div className="mt-5 flex items-center gap-3">
+                <span className="h-px flex-1 bg-white/10" />
+                <span className="text-[11px] uppercase tracking-wider text-slate-500">
+                  or type manually
+                </span>
+                <span className="h-px flex-1 bg-white/10" />
+              </div>
+
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
                     Repo owner
@@ -250,7 +426,6 @@ export function OnboardingWizard() {
                     onChange={(event) => setRepoOwner(event.target.value)}
                     placeholder="octocat"
                     className="input"
-                    autoFocus
                   />
                   {fieldErrors.repo_owner && (
                     <span className="mt-1.5 block text-xs text-status-red">
@@ -303,7 +478,7 @@ export function OnboardingWizard() {
                   Back
                 </button>
                 <button type="button" onClick={submit} disabled={submitting} className="btn-primary">
-                  {submitting ? 'Creating team…' : 'Create team'}
+                  {submitting ? 'Checking repo and creating…' : 'Create team'}
                 </button>
               </div>
             </div>
@@ -356,7 +531,7 @@ export function OnboardingWizard() {
         </section>
 
         <p className="mt-5 text-center text-xs text-slate-500">
-          Step {step} of 2 · Up to 4 members per team
+          Step {step} of 2 · Up to {MAX_TEAM_MEMBERS} members per team
         </p>
       </div>
     </main>

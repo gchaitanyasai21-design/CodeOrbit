@@ -66,7 +66,7 @@ export type Database = {
           team_id: string
           user_id: string
           role: 'lead' | 'member'
-          module: 'database' | 'uiux' | 'api' | 'prototype' | null
+          module: string | null
           branch_name: string | null
           created_at: string
         }
@@ -75,7 +75,7 @@ export type Database = {
           team_id: string
           user_id: string
           role?: 'lead' | 'member'
-          module?: 'database' | 'uiux' | 'api' | 'prototype' | null
+          module?: string | null
           branch_name?: string | null
           created_at?: string
         }
@@ -84,8 +84,35 @@ export type Database = {
           team_id?: string
           user_id?: string
           role?: 'lead' | 'member'
-          module?: 'database' | 'uiux' | 'api' | 'prototype' | null
+          module?: string | null
           branch_name?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      team_modules: {
+        Row: {
+          id: string
+          team_id: string
+          key: string
+          name: string
+          color: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          team_id: string
+          key: string
+          name: string
+          color?: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          team_id?: string
+          key?: string
+          name?: string
+          color?: string
           created_at?: string
         }
         Relationships: []

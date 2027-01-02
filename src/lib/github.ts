@@ -1,5 +1,4 @@
 import { Octokit } from 'octokit'
-import type { ModuleKey } from '@/lib/types'
 
 export type RepoRef = { owner: string; repo: string }
 
@@ -323,7 +322,7 @@ export async function getPullRequestDiff(
 
 export type PushAndOpenPrInput = {
   repo: RepoRef
-  module: ModuleKey
+  module: string
   branch: string
   title: string
   body: string
@@ -540,4 +539,66 @@ export async function getPullRequestChecks(
   }))
 
   return { headSha, checks }
+}
+
+export type GitHubRepoSummary = {
+  fullName: string
+  owner: string
+  name: string
+  isPrivate: boolean
+  defaultBranch: string
+  url: string
+}
+
+/** Lists repositories the server GitHub token can reach (for the repo picker). */
+export async function listUserRepos(): Promise<GitHubRepoSummary[]> {
+  const octokit = getClient()
+  const { data } = await octokit.rest.repos.listForAuthenticatedUser({
+    affiliation: 'owner,collaborator,organization_member',
+    sort: 'updated',
+    per_page: 100
+  })
+  return data
+    .filter((repo) => !repo.archived)
+    .map((repo) => ({
+      fullName: repo.full_name,
+      owner: repo.owner?.login ?? repo.full_name.split('/')[0],
+      name: repo.name,
+      isPrivate: repo.private,
+      defaultBranch: repo.default_branch ?? 'main',
+      url: repo.html_url
+    }))
+}
+
+export type RepoVerification = {
+  defaultBranch: string
+  canPush: boolean
+  isPrivate: boolean
+}
+
+/** Checks that a repository exists and the token can reach it. Throws GitHubError otherwise. */
+export async function verifyRepo(repo: RepoRef): Promise<RepoVerification> {
+  const octokit = getClient()
+  try {
+    const { data } = await octokit.rest.repos.get({ owner: repo.owner, repo: repo.repo })
+    return {
+      defaultBranch: data.default_branch,
+      canPush: data.permissions?.push ?? false,
+      isPrivate: data.private
+    }
+  } catch (error) {
+    if (statusOf(error) === 404) {
+      throw new GitHubError(
+        `Repository ${repo.owner}/${repo.repo} was not found on GitHub. Pick a repository from the list.`,
+        { status: 404, code: 'repo_not_found' }
+      )
+    }
+    if (statusOf(error) === 403) {
+      throw new GitHubError(
+        `The GitHub token can not access ${repo.owner}/${repo.repo}. Pick a repository it can reach.`,
+        { status: 403, code: 'github_forbidden' }
+      )
+    }
+    throw error
+  }
 }

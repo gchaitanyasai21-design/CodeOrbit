@@ -1,7 +1,7 @@
 # CodeOrbit — Visual Git Collaboration Hub
 
-CodeOrbit is a real-time, visual collaboration hub for small dev teams (2–4 members).
-Each member owns one module: **Database**, **UI/UX**, **API** or **Prototype**.
+CodeOrbit is a real-time, visual collaboration hub for small dev teams (up to 7 members).
+The lead types module names for the team (new teams start with **Database**, **UI/UX**, **API** and **Prototype**). Each member owns one module.
 The team works on one GitHub repo. The canvas shows main at the center and the four
 modules around it. Edges show the status of each module. Members write code in a
 workspace and submit it. CodeOrbit opens a pull request. The AI integration agent

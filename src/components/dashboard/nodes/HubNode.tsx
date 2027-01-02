@@ -1,16 +1,20 @@
 'use client'
 
-import { memo } from 'react'
+import { memo, type CSSProperties } from 'react'
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { RelativeTime } from '@/components/RelativeTime'
 import type { HubFlowNode } from '../types'
 
-const HUB_HANDLES = [
-  { id: 'nw', position: Position.Top, left: '24%' },
-  { id: 'ne', position: Position.Top, left: '76%' },
-  { id: 'sw', position: Position.Bottom, left: '24%' },
-  { id: 'se', position: Position.Bottom, left: '76%' }
-] as const
+const HUB_HANDLES: { id: string; position: Position; style?: CSSProperties }[] = [
+  { id: 'nw', position: Position.Top, style: { left: '20%' } },
+  { id: 'n', position: Position.Top, style: { left: '50%' } },
+  { id: 'ne', position: Position.Top, style: { left: '80%' } },
+  { id: 'e', position: Position.Right },
+  { id: 'se', position: Position.Bottom, style: { left: '80%' } },
+  { id: 's', position: Position.Bottom, style: { left: '50%' } },
+  { id: 'sw', position: Position.Bottom, style: { left: '20%' } },
+  { id: 'w', position: Position.Left }
+]
 
 function HubNodeComponent({ data }: NodeProps<HubFlowNode>) {
   const percent =
@@ -27,7 +31,7 @@ function HubNodeComponent({ data }: NodeProps<HubFlowNode>) {
           id={handle.id}
           type="target"
           position={handle.position}
-          style={{ left: handle.left }}
+          style={handle.style}
         />
       ))}
 

@@ -19,20 +19,17 @@ export function formatRelative(iso: string, now = Date.now()): string {
 /** Renders a relative timestamp without server/client hydration mismatches. */
 export function RelativeTime({ iso, className }: { iso: string; className?: string }) {
   const [label, setLabel] = useState<string | null>(null)
+  const [title, setTitle] = useState<string | undefined>(undefined)
 
   useEffect(() => {
     setLabel(formatRelative(iso))
+    setTitle(new Date(iso).toLocaleString('en-US'))
     const timer = window.setInterval(() => setLabel(formatRelative(iso)), 30_000)
     return () => window.clearInterval(timer)
   }, [iso])
 
   return (
-    <time
-      dateTime={iso}
-      className={className}
-      title={new Date(iso).toLocaleString('en-US')}
-      suppressHydrationWarning
-    >
+    <time dateTime={iso} className={className} title={title}>
       {label ?? '…'}
     </time>
   )

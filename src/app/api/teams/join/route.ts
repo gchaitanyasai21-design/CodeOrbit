@@ -10,11 +10,11 @@ function errorMessage(code: string): string {
     case 'already_in_team':
       return 'You are already in a team.'
     case 'team_full':
-      return 'This team already has 4 members.'
+      return 'This team already has 7 members.'
     case 'module_taken':
       return 'That module is already assigned to another member.'
     case 'invalid_module':
-      return 'Pick one of: database, uiux, api, prototype.'
+      return 'Pick one of the modules in this team.'
     default:
       return 'Could not join the team. Please try again.'
   }

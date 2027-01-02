@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { apiError, readJson, requireUser } from '@/lib/api'
-import { isModuleKey, MODULE_KEYS } from '@/lib/types'
+import { isModuleKey } from '@/lib/types'
 
 export async function POST(request: Request) {
   const auth = await requireUser()
@@ -10,11 +10,15 @@ export async function POST(request: Request) {
   const parsed = await readJson(request)
   if (!parsed.ok) return parsed.response
 
-  const { module: moduleValue, title, description } = parsed.body
+  const { team_id, module: moduleValue, title, description } = parsed.body
+  const teamId = typeof team_id === 'string' ? team_id.trim() : ''
   const moduleKey = typeof moduleValue === 'string' ? moduleValue.trim().toLowerCase() : ''
 
+  if (!teamId) {
+    return apiError('Missing team_id.', 400, { code: 'invalid_team', field: 'team_id' })
+  }
   if (!isModuleKey(moduleKey)) {
-    return apiError(`Pick a valid module: ${MODULE_KEYS.join(', ')}.`, 400, {
+    return apiError('Pick a module from this team.', 400, {
       code: 'invalid_module',
       field: 'module'
     })
@@ -40,21 +44,35 @@ export async function POST(request: Request) {
     .from('team_members')
     .select('team_id, role')
     .eq('user_id', user.id)
-    .limit(1)
+    .eq('team_id', teamId)
     .maybeSingle()
 
   if (!membership) {
-    return apiError('Join a team before creating tasks.', 403, { code: 'not_in_team' })
+    return apiError('You are not a member of this team.', 403, { code: 'not_team_member' })
   }
   if (membership.role !== 'lead') {
     return apiError('Only the team lead can create tasks.', 403, { code: 'not_lead' })
+  }
+
+  const { data: moduleRow } = await supabase
+    .from('team_modules')
+    .select('id')
+    .eq('team_id', teamId)
+    .eq('key', moduleKey)
+    .maybeSingle()
+
+  if (!moduleRow) {
+    return apiError('That module does not exist in this team anymore.', 400, {
+      code: 'invalid_module',
+      field: 'module'
+    })
   }
 
   // Tasks follow the module owner. Orphan tasks are linked when a module is assigned.
   const { data: owner } = await supabase
     .from('team_members')
     .select('user_id')
-    .eq('team_id', membership.team_id)
+    .eq('team_id', teamId)
     .eq('module', moduleKey)
     .limit(1)
     .maybeSingle()
@@ -62,7 +80,7 @@ export async function POST(request: Request) {
   const { data: task, error } = await supabase
     .from('tasks')
     .insert({
-      team_id: membership.team_id,
+      team_id: teamId,
       module: moduleKey,
       title: taskTitle,
       description: taskDescription || null,

@@ -26,29 +26,57 @@ export function moduleNodeId(module: ModuleKey): string {
   return `module-${module}`
 }
 
-/** Default canvas coordinates (pixels at zoom 1). Saved drag positions override these. */
-export const DEFAULT_NODE_POSITIONS: Record<string, { x: number; y: number }> = {
-  'module-database': { x: 0, y: 0 },
-  'module-uiux': { x: 780, y: 0 },
-  'module-api': { x: 0, y: 500 },
-  'module-prototype': { x: 780, y: 500 },
-  hub: { x: 350, y: 223 }
+export type XY = { x: number; y: number }
+
+export type HubHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
+
+export type CanvasLayout = {
+  hub: XY
+  modules: Record<string, XY>
+  hubHandles: Record<string, HubHandle>
+  handleSides: Record<string, 'left' | 'right'>
 }
 
-/** Which hub handle each module edge connects to. */
-export const MODULE_HUB_HANDLE: Record<ModuleKey, string> = {
-  database: 'nw',
-  uiux: 'ne',
-  api: 'sw',
-  prototype: 'se'
-}
+const HUB_WIDTH = 380
+const HUB_HEIGHT = 250
+const MODULE_WIDTH = 300
+const MODULE_HEIGHT = 240
 
-/** Which side of the module card its source handle sits on. */
-export const MODULE_HANDLE_SIDE: Record<ModuleKey, 'left' | 'right'> = {
-  database: 'right',
-  uiux: 'left',
-  api: 'right',
-  prototype: 'left'
+const HANDLE_BY_OCTANT: HubHandle[] = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne']
+
+/**
+ * Places the module blocks in a circle around the centre hub.
+ * 4 modules land near the corners (like before); 5–7 spread evenly around.
+ */
+export function computeCanvasLayout(keys: string[]): CanvasLayout {
+  const hub: XY = { x: 0, y: 0 }
+  const hubCenter = { x: HUB_WIDTH / 2, y: HUB_HEIGHT / 2 }
+  const count = keys.length
+  const rx = count <= 4 ? 480 : count <= 6 ? 560 : 620
+  const ry = count <= 4 ? 360 : count <= 6 ? 430 : 500
+  const start = count === 1 ? -Math.PI / 2 : -Math.PI * 0.75
+
+  const modules: Record<string, XY> = {}
+  const hubHandles: Record<string, HubHandle> = {}
+  const handleSides: Record<string, 'left' | 'right'> = {}
+
+  keys.forEach((key, index) => {
+    const angle = start + (index * 2 * Math.PI) / Math.max(count, 1)
+    const cx = hubCenter.x + rx * Math.cos(angle)
+    const cy = hubCenter.y + ry * Math.sin(angle)
+    modules[key] = {
+      x: Math.round(cx - MODULE_WIDTH / 2),
+      y: Math.round(cy - MODULE_HEIGHT / 2)
+    }
+
+    const dx = cx - hubCenter.x
+    const dy = cy - hubCenter.y
+    const octant = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8
+    hubHandles[key] = HANDLE_BY_OCTANT[octant]
+    handleSides[key] = dx < 0 ? 'right' : 'left'
+  })
+
+  return { hub, modules, hubHandles, handleSides }
 }
 
 function newestFirst(a: DashboardSubmission, b: DashboardSubmission): number {

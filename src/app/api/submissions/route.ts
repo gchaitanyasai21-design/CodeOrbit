@@ -7,7 +7,7 @@ import {
   repoRefFromTeam,
   toGitHubErrorPayload
 } from '@/lib/github'
-import { isModuleKey, MODULES, type ModuleKey } from '@/lib/types'
+import { isModuleKey, moduleBranch } from '@/lib/types'
 import { validateFilePath } from '@/lib/workspace'
 
 // Git operations (branch, commits, PR) can take several seconds.
@@ -100,6 +100,13 @@ export async function POST(request: Request) {
     })
   }
 
+  const { data: moduleRow } = await supabase
+    .from('team_modules')
+    .select('name')
+    .eq('team_id', membership.team_id)
+    .eq('key', task.module)
+    .maybeSingle()
+
   if (task.assigned_to !== null && task.assigned_to !== user.id) {
     return apiError('This task is assigned to another member.', 403, {
       code: 'task_assigned_to_other'
@@ -146,8 +153,9 @@ export async function POST(request: Request) {
     )
   }
 
-  const moduleKey: ModuleKey = task.module
-  const branch = MODULES[moduleKey].branch
+  const moduleKey = task.module
+  const moduleLabel = moduleRow?.name ?? task.module
+  const branch = moduleBranch(moduleKey)
   const commitMessage = `feat(${moduleKey}): ${task.title}`
   const { data: profile } = await supabase
     .from('users')
@@ -162,11 +170,11 @@ export async function POST(request: Request) {
       repo,
       module: moduleKey,
       branch,
-      title: `[${MODULES[moduleKey].label}] ${task.title}`,
+      title: `[${moduleLabel}] ${task.title}`,
       body: [
         `## ${task.title}`,
         '',
-        `Module: **${MODULES[moduleKey].label}** (\`${branch}\`)`,
+        `Module: **${moduleLabel}** (\`${branch}\`)`,
         `Author: ${author}`,
         '',
         task.description ?? 'No description provided.',

@@ -15,7 +15,11 @@ import type { ModuleKey } from '@/lib/types'
 
 export const dynamic = 'force-dynamic'
 
-export default async function DashboardPage() {
+type DashboardPageProps = {
+  searchParams?: { team?: string | string[] }
+}
+
+export default async function DashboardPage({ searchParams }: DashboardPageProps) {
   if (!isSupabaseConfigured()) {
     redirect('/login')
   }
@@ -36,16 +40,21 @@ export default async function DashboardPage() {
     .eq('id', user.id)
     .maybeSingle()
 
-  const { data: membership } = await supabase
+  const { data: memberships } = await supabase
     .from('team_members')
     .select('id, team_id, role, module, branch_name')
     .eq('user_id', user.id)
-    .limit(1)
-    .maybeSingle()
+    .order('created_at', { ascending: true })
 
-  if (!membership) {
-    redirect('/onboarding')
+  const rows = memberships ?? []
+  if (rows.length === 0) {
+    redirect('/teams')
   }
+
+  const requestedTeam =
+    typeof searchParams?.team === 'string' ? searchParams.team.trim() : ''
+  const membership =
+    (requestedTeam ? rows.find((row) => row.team_id === requestedTeam) : undefined) ?? rows[0]
 
   const { data: team } = await supabase
     .from('teams')
@@ -54,17 +63,24 @@ export default async function DashboardPage() {
     .maybeSingle()
 
   if (!team) {
-    redirect('/onboarding')
+    redirect('/teams')
   }
 
-  const { data: memberRows } = await supabase
-    .from('team_members')
-    .select('id, user_id, role, module, branch_name')
-    .eq('team_id', team.id)
-    .order('created_at', { ascending: true })
+  const [{ data: memberRows }, { data: moduleRows }] = await Promise.all([
+    supabase
+      .from('team_members')
+      .select('id, user_id, role, module, branch_name')
+      .eq('team_id', team.id)
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('team_modules')
+      .select('id, team_id, key, name, color, created_at')
+      .eq('team_id', team.id)
+      .order('created_at', { ascending: true })
+  ])
 
-  const rows = memberRows ?? []
-  const memberIds = rows.map((member) => member.user_id)
+  const memberList = memberRows ?? []
+  const memberIds = memberList.map((member) => member.user_id)
 
   const { data: profiles } = memberIds.length
     ? await supabase
@@ -81,7 +97,7 @@ export default async function DashboardPage() {
 
   const profileMap = new Map((profiles ?? []).map((row) => [row.id, row]))
 
-  const members: DashboardMember[] = rows.map((member) => {
+  const members: DashboardMember[] = memberList.map((member) => {
     const rowProfile = profileMap.get(member.user_id)
     return {
       id: member.id,
@@ -137,6 +153,7 @@ export default async function DashboardPage() {
       repo_name: team.repo_name,
       invite_code: team.invite_code
     },
+    modules: moduleRows ?? [],
     members,
     tasks: tasksResult.data ?? [],
     submissions,

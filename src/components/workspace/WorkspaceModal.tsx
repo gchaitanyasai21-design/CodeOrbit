@@ -9,7 +9,7 @@ import {
   TASK_STATUS_META
 } from '@/lib/canvas'
 import type { Capabilities, DashboardData, DashboardSubmission } from '@/lib/dashboard'
-import { MODULES, type ModuleKey, type Task } from '@/lib/types'
+import { findModule, moduleBranch, type ModuleKey, type Task } from '@/lib/types'
 import {
   defaultFilePath,
   languageForPath,
@@ -109,7 +109,12 @@ export function WorkspaceModal({
   onSubmitted,
   onAiFinished
 }: WorkspaceModalProps) {
-  const meta = MODULES[module]
+  const moduleMeta = findModule(data.modules, module) ?? {
+    key: module,
+    name: module,
+    color: '#94a3b8'
+  }
+  const meta = { label: moduleMeta.name, branch: moduleBranch(module), color: moduleMeta.color }
   const { currentUser, currentMembership, tasks, submissions, members } = data
 
   const owner = members.find((member) => member.module === module) ?? null
@@ -147,6 +152,7 @@ export function WorkspaceModal({
   const [editError, setEditError] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [taskMenuId, setTaskMenuId] = useState<string | null>(null)
 
   const autoStartedRef = useRef<Set<string>>(new Set())
 
@@ -460,7 +466,12 @@ export function WorkspaceModal({
       const response = await fetch('/api/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ module, title, description: newDescription })
+        body: JSON.stringify({
+          team_id: data.team.id,
+          module,
+          title,
+          description: newDescription
+        })
       })
       const payload = (await response.json().catch(() => ({}))) as {
         task?: Task
@@ -670,46 +681,73 @@ export function WorkspaceModal({
                           </button>
 
                           {currentMembership.role === 'lead' && (
-                            <div className="flex shrink-0 flex-col items-center gap-0.5 py-1.5 pr-1.5">
+                            <div className="relative shrink-0 py-1.5 pr-1.5">
                               <button
                                 type="button"
-                                onClick={() => startEditTask(task)}
-                                title="Edit task"
-                                aria-label={`Edit ${task.title}`}
+                                onClick={() =>
+                                  setTaskMenuId((current) => (current === task.id ? null : task.id))
+                                }
+                                title={`Options for ${task.title}`}
+                                aria-label={`Options for ${task.title}`}
+                                aria-haspopup="menu"
+                                aria-expanded={taskMenuId === task.id}
                                 className="rounded-md p-1 text-slate-500 transition hover:bg-white/[0.06] hover:text-white"
                               >
-                                <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5" aria-hidden="true">
-                                  <path
-                                    d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"
-                                    stroke="currentColor"
-                                    strokeWidth="1.7"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                  />
+                                <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4" aria-hidden="true">
+                                  <circle cx="5" cy="12" r="1.7" />
+                                  <circle cx="12" cy="12" r="1.7" />
+                                  <circle cx="19" cy="12" r="1.7" />
                                 </svg>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setShowTaskForm(false)
-                                  setConfirmDeleteId((current) =>
-                                    current === task.id ? null : task.id
-                                  )
-                                }}
-                                title="Delete task"
-                                aria-label={`Delete ${task.title}`}
-                                className="rounded-md p-1 text-slate-500 transition hover:bg-status-red/10 hover:text-status-red"
-                              >
-                                <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5" aria-hidden="true">
-                                  <path
-                                    d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"
-                                    stroke="currentColor"
-                                    strokeWidth="1.7"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                  />
-                                </svg>
-                              </button>
+
+                              {taskMenuId === task.id && (
+                                <div
+                                  role="menu"
+                                  className="absolute right-0 top-full z-30 mt-1 w-36 overflow-hidden rounded-xl border border-white/10 bg-ink-900/95 py-1 shadow-2xl"
+                                >
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setTaskMenuId(null)
+                                      startEditTask(task)
+                                    }}
+                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[11px] text-slate-200 transition hover:bg-white/[0.06] hover:text-white"
+                                  >
+                                    <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5" aria-hidden="true">
+                                      <path
+                                        d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"
+                                        stroke="currentColor"
+                                        strokeWidth="1.7"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                      />
+                                    </svg>
+                                    Edit task
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setTaskMenuId(null)
+                                      setShowTaskForm(false)
+                                      setConfirmDeleteId(task.id)
+                                    }}
+                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[11px] text-status-red transition hover:bg-status-red/10"
+                                  >
+                                    <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5" aria-hidden="true">
+                                      <path
+                                        d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"
+                                        stroke="currentColor"
+                                        strokeWidth="1.7"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                      />
+                                    </svg>
+                                    Delete task
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>

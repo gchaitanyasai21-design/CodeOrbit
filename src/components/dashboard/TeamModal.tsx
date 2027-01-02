@@ -1,9 +1,12 @@
 'use client'
 
+import { useState, type FormEvent } from 'react'
+import { useRouter } from 'next/navigation'
 import { CopyButton } from '@/components/CopyButton'
 import { TeamRoster } from '@/components/TeamRoster'
 import { Modal } from '@/components/ui/Modal'
 import type { Capabilities, DashboardData } from '@/lib/dashboard'
+import { MAX_TEAM_MEMBERS, moduleBranch, type TeamModule } from '@/lib/types'
 
 type TeamModalProps = {
   open: boolean
@@ -52,8 +55,218 @@ function StatusRow({
   )
 }
 
+function ModulesSection({
+  teamId,
+  modules,
+  isLead
+}: {
+  teamId: string
+  modules: TeamModule[]
+  isLead: boolean
+}) {
+  const router = useRouter()
+  const [name, setName] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null)
+  const [forceDelete, setForceDelete] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function addModule(event: FormEvent) {
+    event.preventDefault()
+    if (adding) return
+    setError(null)
+    const trimmed = name.trim()
+    if (trimmed.length < 2) {
+      setError('Module name must be at least 2 characters.')
+      return
+    }
+    setAdding(true)
+    try {
+      const response = await fetch('/api/modules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ team_id: teamId, name: trimmed })
+      })
+      const payload = (await response.json().catch(() => ({}))) as { error?: string }
+      if (!response.ok) {
+        setError(typeof payload.error === 'string' ? payload.error : 'Could not add the module.')
+        return
+      }
+      setName('')
+      router.refresh()
+    } catch {
+      setError('Network error. Try again.')
+    } finally {
+      setAdding(false)
+    }
+  }
+
+  async function removeModule(id: string, force = false) {
+    if (deletingId) return
+    setError(null)
+    setDeletingId(id)
+    try {
+      const url = force ? `/api/modules/${id}?force=true` : `/api/modules/${id}`
+      const response = await fetch(url, { method: 'DELETE' })
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string
+        code?: string
+        tasks?: number
+        submissions?: number
+      }
+      if (!response.ok) {
+        if (payload.code === 'module_has_tasks' && !force) {
+          // Show confirmation dialog for force delete.
+          const mod = modules.find((m) => m.id === id)
+          setConfirmDelete({ id, name: mod?.name ?? 'this module' })
+          setForceDelete(false)
+          return
+        }
+        setError(
+          typeof payload.error === 'string' ? payload.error : 'Could not remove the module.'
+        )
+        return
+      }
+      setConfirmDelete(null)
+      setForceDelete(false)
+      router.refresh()
+    } catch {
+      setError('Network error. Try again.')
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  async function confirmForceDelete() {
+    if (!confirmDelete) return
+    setForceDelete(true)
+    await removeModule(confirmDelete.id, true)
+  }
+
+  return (
+    <div className="mt-6 border-t border-white/[0.06] pt-4">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold text-white">Modules</h3>
+        <span className="text-[11px] text-slate-500">
+          {modules.length} {modules.length === 1 ? 'module' : 'modules'}
+        </span>
+      </div>
+      <p className="mt-0.5 text-xs text-slate-500">
+        {isLead
+          ? 'Type any module name. Each module gets its own block on the canvas.'
+          : 'Your team lead adds modules. Each module has its own block on the canvas.'}
+      </p>
+
+      {isLead && (
+        <form onSubmit={addModule} className="mt-3 flex items-center gap-2">
+          <input
+            type="text"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            maxLength={30}
+            placeholder="e.g. Frontend"
+            aria-label="New module name"
+            disabled={adding}
+            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-950 px-2.5 py-2 text-xs text-slate-100 outline-none placeholder:text-slate-600 focus:border-accent/60 disabled:opacity-60"
+          />
+          <button
+            type="submit"
+            disabled={adding}
+            className="shrink-0 rounded-lg border border-accent/40 bg-accent/15 px-3 py-2 text-xs font-semibold text-accent-soft transition hover:bg-accent/25 hover:text-white disabled:opacity-60"
+          >
+            {adding ? 'Adding…' : 'Add module'}
+          </button>
+        </form>
+      )}
+
+      {modules.length === 0 ? (
+        <p className="mt-3 rounded-xl border border-dashed border-white/10 px-3 py-4 text-center text-xs text-slate-500">
+          No modules yet.{isLead ? ' Add the first one above.' : ' Ask your team lead to add one.'}
+        </p>
+      ) : (
+        <ul className="mt-3 flex flex-wrap gap-2">
+          {modules.map((module) => (
+            <li
+              key={module.id}
+              className="inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs"
+              style={{
+                borderColor: `${module.color}40`,
+                backgroundColor: `${module.color}14`,
+                color: module.color
+              }}
+            >
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: module.color }} />
+              <span className="font-medium">{module.name}</span>
+              <span className="font-mono text-[10px] text-slate-500">{moduleBranch(module.key)}</span>
+              {isLead && (
+                <button
+                  type="button"
+                  onClick={() => removeModule(module.id)}
+                  disabled={deletingId === module.id}
+                  title={`Remove ${module.name}`}
+                  aria-label={`Remove ${module.name}`}
+                  className="ml-0.5 rounded-md p-0.5 text-slate-500 transition hover:bg-white/[0.08] hover:text-status-red disabled:opacity-50"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5" aria-hidden="true">
+                    <path
+                      d="M6 6l12 12M18 6 6 18"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {confirmDelete && (
+        <div className="mt-3 rounded-xl border border-status-red/25 bg-status-red/[0.07] px-3.5 py-3">
+          <p className="text-xs leading-relaxed text-slate-300">
+            “{confirmDelete.name}” has tasks. Remove it and delete all its tasks and
+            submissions? This cannot be undone.
+          </p>
+          <div className="mt-2.5 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={confirmForceDelete}
+              disabled={forceDelete || deletingId === confirmDelete.id}
+              className="rounded-lg border border-status-red/40 bg-status-red/10 px-3 py-1.5 text-[11px] font-semibold text-status-red transition hover:bg-status-red/20 disabled:opacity-60"
+            >
+              {forceDelete || deletingId === confirmDelete.id ? 'Removing…' : 'Yes, remove all'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmDelete(null)
+                setError(null)
+              }}
+              disabled={forceDelete}
+              className="rounded-lg border border-white/10 px-3 py-1.5 text-[11px] text-slate-300 transition hover:border-white/20 hover:text-white disabled:opacity-60"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <p
+          role="alert"
+          className="mt-3 rounded-xl border border-status-red/25 bg-status-red/10 px-3.5 py-2.5 text-xs text-status-red"
+        >
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
 export function TeamModal({ open, onClose, data, capabilities }: TeamModalProps) {
-  const { team, members, currentUser, currentMembership } = data
+  const { team, modules, members, currentUser, currentMembership } = data
   const isLead = currentMembership.role === 'lead'
   const repoLabel =
     team.repo_owner && team.repo_name ? `${team.repo_owner}/${team.repo_name}` : null
@@ -63,7 +276,7 @@ export function TeamModal({ open, onClose, data, capabilities }: TeamModalProps)
       open={open}
       onClose={onClose}
       title="Team & setup"
-      subtitle={`${members.length} of 4 seats used · one module per member`}
+      subtitle={`${members.length} of ${MAX_TEAM_MEMBERS} seats used · one module per member`}
       icon={
         <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent-soft">
           <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4" aria-hidden="true">
@@ -103,6 +316,7 @@ export function TeamModal({ open, onClose, data, capabilities }: TeamModalProps)
 
           <TeamRoster
             members={members}
+            modules={modules}
             isLead={isLead}
             currentUserId={currentUser.id}
           />
@@ -113,6 +327,8 @@ export function TeamModal({ open, onClose, data, capabilities }: TeamModalProps)
               <span className="font-mono tracking-widest text-slate-300">{team.invite_code}</span>
             </p>
           )}
+
+          <ModulesSection teamId={team.id} modules={modules} isLead={isLead} />
         </section>
 
         <section>

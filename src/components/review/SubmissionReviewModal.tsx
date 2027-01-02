@@ -7,7 +7,7 @@ import { MemberAvatar } from '@/components/dashboard/MemberAvatar'
 import { ModuleGlyph } from '@/components/dashboard/ModuleGlyph'
 import { SUBMISSION_STATUS_META } from '@/lib/canvas'
 import type { DashboardData, SubmissionDetail } from '@/lib/dashboard'
-import { isModuleKey, MODULES, type ModuleKey } from '@/lib/types'
+import { findModule, isModuleKey, type ModuleKey } from '@/lib/types'
 import { parseSubmissionFiles } from '@/lib/review'
 import { IntegrationCard } from './IntegrationCard'
 import { DiffViewer } from './DiffViewer'
@@ -88,7 +88,7 @@ export function SubmissionReviewModal({
   const submission = detail?.submission ?? null
   const moduleKey: ModuleKey | null =
     detail?.task && isModuleKey(detail.task.module) ? detail.task.module : null
-  const moduleMeta = moduleKey ? MODULES[moduleKey] : null
+  const moduleMeta = moduleKey ? findModule(data.modules, moduleKey) : null
   const statusMeta = submission ? SUBMISSION_STATUS_META[submission.status] : null
   const aiRunning = busy === 'ai' || submission?.status === 'ai_checking'
   const files = submission ? parseSubmissionFiles(submission.files) : []
@@ -226,7 +226,7 @@ export function SubmissionReviewModal({
       title={detail?.task?.title ?? 'Submission review'}
       subtitle={
         moduleMeta
-          ? `${moduleMeta.label} module · PR #${submission?.pr_number ?? '—'}`
+          ? `${moduleMeta.name} module · PR #${submission?.pr_number ?? '—'}`
           : 'Submission review'
       }
       icon={
@@ -284,7 +284,7 @@ export function SubmissionReviewModal({
                   }}
                 >
                   {moduleKey && <ModuleGlyph module={moduleKey} className="h-3 w-3" />}
-                  {moduleMeta.label}
+                  {moduleMeta.name}
                 </span>
               )}
               <span className="inline-flex items-center gap-1.5">

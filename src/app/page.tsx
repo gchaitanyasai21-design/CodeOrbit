@@ -140,7 +140,7 @@ export default function LandingPage() {
         <div className="animate-fade-up">
           <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-xs font-medium text-slate-300">
             <span className="h-1.5 w-1.5 animate-pulse-soft rounded-full bg-accent-bright" />
-            Real-time Git collaboration for teams of 2–4
+            Real-time Git collaboration for teams of up to 7
           </span>
 
           <h1 className="mt-6 text-4xl font-semibold leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-6xl">

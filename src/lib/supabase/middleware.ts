@@ -35,7 +35,9 @@ export async function updateSession(request: NextRequest) {
 
   const { pathname } = request.nextUrl
   const isPrivateRoute =
-    pathname.startsWith('/dashboard') || pathname.startsWith('/onboarding')
+    pathname.startsWith('/dashboard') ||
+    pathname.startsWith('/onboarding') ||
+    pathname.startsWith('/teams')
   const isAuthRoute = pathname === '/login'
 
   function redirectWithCookies(nextUrl: URL) {
@@ -56,7 +58,7 @@ export async function updateSession(request: NextRequest) {
 
   if (user && isAuthRoute) {
     const redirectUrl = request.nextUrl.clone()
-    redirectUrl.pathname = '/dashboard'
+    redirectUrl.pathname = '/teams'
     redirectUrl.search = ''
     return redirectWithCookies(redirectUrl)
   }

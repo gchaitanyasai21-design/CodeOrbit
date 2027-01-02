@@ -12,12 +12,11 @@ import {
   type ReactFlowInstance,
   type XYPosition
 } from '@xyflow/react'
-import { MODULE_KEYS, type ModuleKey } from '@/lib/types'
 import {
-  DEFAULT_NODE_POSITIONS,
+  computeCanvasLayout,
   HUB_NODE_ID,
-  MODULE_HUB_HANDLE,
-  moduleNodeId
+  moduleNodeId,
+  type CanvasLayout
 } from '@/lib/canvas'
 import { HubNode } from './nodes/HubNode'
 import { ModuleNode } from './nodes/ModuleNode'
@@ -36,52 +35,50 @@ const edgeTypes = { status: StatusEdge } as unknown as EdgeTypes
 
 type CanvasBoardProps = {
   hub: HubNodeData
-  modules: Record<ModuleKey, ModuleNodeData>
+  modules: ModuleNodeData[]
   teamId: string
-  selectedModule: ModuleKey | null
-  onSelectModule: (module: ModuleKey | null) => void
+  selectedModule: string | null
+  onSelectModule: (module: string | null) => void
 }
 
 function buildNodes(
   hub: HubNodeData,
-  modules: Record<ModuleKey, ModuleNodeData>,
-  saved: Record<string, XYPosition>
+  modules: ModuleNodeData[],
+  saved: Record<string, XYPosition>,
+  layout: CanvasLayout
 ): FlowNode[] {
   const hubNode: HubFlowNode = {
     id: HUB_NODE_ID,
     type: 'hub',
-    position: saved[HUB_NODE_ID] ?? DEFAULT_NODE_POSITIONS[HUB_NODE_ID],
+    position: saved[HUB_NODE_ID] ?? layout.hub,
     data: hub,
     draggable: false,
     selectable: false
   }
 
-  const moduleNodes = MODULE_KEYS.map<ModuleFlowNode>((key) => {
-    const id = moduleNodeId(key)
+  const moduleNodes = modules.map<ModuleFlowNode>((item) => {
+    const id = moduleNodeId(item.module)
     return {
       id,
       type: 'module',
-      position: saved[id] ?? DEFAULT_NODE_POSITIONS[id],
-      data: modules[key],
-      selected: modules[key].selected
+      position: saved[id] ?? layout.modules[item.module] ?? { x: 0, y: 0 },
+      data: item,
+      selected: item.selected
     }
   })
 
   return [hubNode, ...moduleNodes]
 }
 
-export function CanvasBoard({
-  hub,
-  modules,
-  teamId,
-  onSelectModule
-}: CanvasBoardProps) {
+export function CanvasBoard({ hub, modules, teamId, onSelectModule }: CanvasBoardProps) {
   const storageKey = `codeorbit:canvas:${teamId}`
   const savedRef = useRef<Record<string, XYPosition>>({})
   const flowRef = useRef<ReactFlowInstance<FlowNode, StatusFlowEdge> | null>(null)
 
+  const layout = useMemo(() => computeCanvasLayout(modules.map((item) => item.module)), [modules])
+
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(
-    buildNodes(hub, modules, {})
+    buildNodes(hub, modules, {}, layout)
   )
 
   const readSaved = useCallback((): Record<string, XYPosition> => {
@@ -91,10 +88,8 @@ export function CanvasBoard({
       if (!raw) return saved
       const parsed = JSON.parse(raw) as unknown
       if (!parsed || typeof parsed !== 'object') return saved
-      for (const key of Object.keys(DEFAULT_NODE_POSITIONS)) {
-        const position = (parsed as Record<string, unknown>)[key] as
-          | { x?: unknown; y?: unknown }
-          | undefined
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        const position = value as { x?: unknown; y?: unknown } | undefined
         if (
           position &&
           typeof position.x === 'number' &&
@@ -114,7 +109,7 @@ export function CanvasBoard({
   // Restore saved drag positions when the team changes, then fit the canvas.
   useEffect(() => {
     savedRef.current = readSaved()
-    setNodes(buildNodes(hub, modules, savedRef.current))
+    setNodes(buildNodes(hub, modules, savedRef.current, layout))
     const timer = window.setTimeout(() => {
       void flowRef.current?.fitView({ padding: 0.16, maxZoom: 1 })
     }, 80)
@@ -126,7 +121,7 @@ export function CanvasBoard({
   // Keep node data fresh without resetting positions or the current viewport.
   useEffect(() => {
     setNodes((previous) =>
-      buildNodes(hub, modules, savedRef.current).map((node) => {
+      buildNodes(hub, modules, savedRef.current, layout).map((node) => {
         const old = previous.find((item) => item.id === node.id)
         if (old?.dragging) {
           return { ...node, position: old.position, dragging: true }
@@ -134,7 +129,7 @@ export function CanvasBoard({
         return node
       })
     )
-  }, [hub, modules, setNodes])
+  }, [hub, modules, layout, setNodes])
 
   const handleDragStop = useCallback(
     (nodeId: string, position: XYPosition) => {
@@ -150,17 +145,17 @@ export function CanvasBoard({
 
   const edges = useMemo<StatusFlowEdge[]>(
     () =>
-      MODULE_KEYS.map((key) => {
-        const data = modules[key]
-        const flowing = data.busy || data.latestSubmission?.status === 'ai_checking'
+      modules.map((item) => {
+        const key = item.module
+        const flowing = item.busy || item.latestSubmission?.status === 'ai_checking'
         return {
           id: `edge-${key}`,
           source: moduleNodeId(key),
           sourceHandle: 'out',
           target: HUB_NODE_ID,
-          targetHandle: MODULE_HUB_HANDLE[key],
+          targetHandle: item.hubHandle,
           type: 'status',
-          data: { module: key, status: data.status, flowing, flash: data.flash },
+          data: { module: key, status: item.status, flowing, flash: item.flash },
           selectable: false,
           focusable: false
         }

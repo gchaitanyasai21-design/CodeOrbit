@@ -34,7 +34,7 @@ export async function GET(request: Request) {
   const safeNext =
     nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//')
       ? nextParam
-      : '/dashboard'
+      : '/teams'
 
   const forwardedHost = request.headers.get('x-forwarded-host')
   const isLocal = process.env.NODE_ENV === 'development'

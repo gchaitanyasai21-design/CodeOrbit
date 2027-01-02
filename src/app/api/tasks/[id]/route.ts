@@ -151,6 +151,18 @@ export async function DELETE(_request: Request, context: { params: { id: string 
     return apiError('Only the team lead can delete tasks.', 403, { code: 'not_lead' })
   }
 
+  // Remove submissions first (and their AI reports / integration runs via cascade)
+  // so no orphan rows remain even if the database cascade is not available.
+  const { error: submissionsError } = await supabase
+    .from('submissions')
+    .delete()
+    .eq('task_id', task.id)
+  if (submissionsError) {
+    return apiError(`Could not delete the task submissions: ${submissionsError.message}`, 500, {
+      code: 'task_submissions_delete_failed'
+    })
+  }
+
   const { error } = await supabase.from('tasks').delete().eq('id', task.id)
   if (error) {
     return apiError(`Could not delete the task: ${error.message}`, 500, {

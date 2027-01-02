@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import { getSupabaseConfig } from '@/lib/env'
-import { MODULES, MODULE_KEYS, type ModuleKey } from '@/lib/types'
+import { findModule, moduleBranch, type ModuleKey, type ModuleMeta } from '@/lib/types'
 import type { Database } from '@/lib/database.types'
 
 export type RosterMember = {
@@ -19,6 +19,7 @@ export type RosterMember = {
 
 type TeamRosterProps = {
   members: RosterMember[]
+  modules: ModuleMeta[]
   isLead: boolean
   currentUserId: string
 }
@@ -41,13 +42,13 @@ function Avatar({ username, avatarUrl }: { username: string | null; avatarUrl: s
   )
 }
 
-export function TeamRoster({ members, isLead, currentUserId }: TeamRosterProps) {
+export function TeamRoster({ members, modules, isLead, currentUserId }: TeamRosterProps) {
   const router = useRouter()
   const [pendingId, setPendingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   async function assignModule(member: RosterMember, value: string) {
-    const moduleKey = value === '' ? null : (value as ModuleKey)
+    const moduleKey = value === '' ? null : value
     setError(null)
     setPendingId(member.id)
 
@@ -58,7 +59,7 @@ export function TeamRoster({ members, isLead, currentUserId }: TeamRosterProps) 
         .from('team_members')
         .update({
           module: moduleKey,
-          branch_name: moduleKey ? MODULES[moduleKey].branch : null
+          branch_name: moduleKey ? moduleBranch(moduleKey) : null
         })
         .eq('id', member.id)
 
@@ -110,6 +111,7 @@ export function TeamRoster({ members, isLead, currentUserId }: TeamRosterProps) 
               .filter((value): value is ModuleKey => value !== null)
           )
           const busy = pendingId === member.id
+          const memberModule = findModule(modules, member.module)
 
           return (
             <li key={member.id} className="flex flex-wrap items-center gap-3 py-3.5 first:pt-0 last:pb-0">
@@ -145,9 +147,9 @@ export function TeamRoster({ members, isLead, currentUserId }: TeamRosterProps) 
                     className="rounded-lg border border-white/10 bg-ink-900 px-2.5 py-2 text-xs text-slate-200 outline-none transition focus:border-accent/60 focus:ring-2 focus:ring-accent/25 disabled:opacity-50"
                   >
                     <option value="">No module</option>
-                    {MODULE_KEYS.map((key) => (
-                      <option key={key} value={key} disabled={takenByOthers.has(key)}>
-                        {MODULES[key].label}
+                    {modules.map((module) => (
+                      <option key={module.key} value={module.key} disabled={takenByOthers.has(module.key)}>
+                        {module.name}
                       </option>
                     ))}
                   </select>
@@ -155,20 +157,20 @@ export function TeamRoster({ members, isLead, currentUserId }: TeamRosterProps) 
                     <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/20 border-t-accent-bright" />
                   )}
                 </label>
-              ) : member.module ? (
+              ) : memberModule ? (
                 <span
                   className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium"
                   style={{
-                    borderColor: `${MODULES[member.module].color}40`,
-                    backgroundColor: `${MODULES[member.module].color}14`,
-                    color: MODULES[member.module].color
+                    borderColor: `${memberModule.color}40`,
+                    backgroundColor: `${memberModule.color}14`,
+                    color: memberModule.color
                   }}
                 >
                   <span
                     className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: MODULES[member.module].color }}
+                    style={{ backgroundColor: memberModule.color }}
                   />
-                  {MODULES[member.module].label}
+                  {memberModule.name}
                 </span>
               ) : (
                 <span className="rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-1.5 text-xs text-slate-500">
@@ -182,8 +184,10 @@ export function TeamRoster({ members, isLead, currentUserId }: TeamRosterProps) 
 
       {isLead && (
         <p className="mt-4 text-xs text-slate-500">
-          <span className="text-slate-400">{takenModules.size}/4</span> modules assigned. Each member
-          gets one module.
+          <span className="text-slate-400">
+            {takenModules.size}/{modules.length}
+          </span>{' '}
+          modules assigned. Each member gets one module.
         </p>
       )}
 

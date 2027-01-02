@@ -19,16 +19,5 @@ export default async function OnboardingPage() {
     redirect('/login')
   }
 
-  const { data: membership } = await supabase
-    .from('team_members')
-    .select('id')
-    .eq('user_id', user.id)
-    .limit(1)
-    .maybeSingle()
-
-  if (membership) {
-    redirect('/dashboard')
-  }
-
   return <OnboardingWizard />
 }

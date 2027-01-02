@@ -1,6 +1,6 @@
 'use client'
 
-import { MODULES, type ModuleKey } from '@/lib/types'
+import { findModule, type ModuleKey } from '@/lib/types'
 import {
   SUBMISSION_STATUS_META,
   isReviewableStatus,
@@ -32,8 +32,9 @@ export function DetailBar({
   onReview
 }: DetailBarProps) {
   const { tasks, submissions, members, currentUser } = data
+  const meta = selectedModule ? findModule(data.modules, selectedModule) : null
 
-  if (!selectedModule) {
+  if (!selectedModule || !meta) {
     return (
       <div className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-white/[0.06] bg-ink-900/70 px-4 py-3 backdrop-blur-xl">
         <p className="text-xs text-slate-400">
@@ -55,7 +56,6 @@ export function DetailBar({
     )
   }
 
-  const meta = MODULES[selectedModule]
   const member = members.find((item) => item.module === selectedModule) ?? null
   const moduleTasks = tasks.filter((task) => task.module === selectedModule)
   const latest = latestSubmissionForModule(selectedModule, tasks, submissions)
@@ -80,7 +80,7 @@ export function DetailBar({
           >
             <ModuleGlyph module={selectedModule} className="h-3.5 w-3.5" />
           </span>
-          <span className="text-sm font-semibold text-white">{meta.label}</span>
+          <span className="text-sm font-semibold text-white">{meta.name}</span>
         </span>
 
         <span className="text-xs text-slate-400">

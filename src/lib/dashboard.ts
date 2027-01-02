@@ -6,7 +6,8 @@ import type {
   ModuleKey,
   Submission,
   Task,
-  Team
+  Team,
+  TeamModule
 } from '@/lib/types'
 
 export type DashboardTeam = Pick<
@@ -46,6 +47,7 @@ export type DashboardActivity = ActivityEvent & {
 
 export type DashboardData = {
   team: DashboardTeam
+  modules: TeamModule[]
   members: DashboardMember[]
   tasks: Task[]
   submissions: DashboardSubmission[]

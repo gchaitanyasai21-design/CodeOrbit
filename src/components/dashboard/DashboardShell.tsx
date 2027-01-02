@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { isModuleKey, MODULE_KEYS, MODULES, type ModuleKey, type Task } from '@/lib/types'
+import { findModule, isModuleKey, moduleBranch, type ModuleKey, type Task } from '@/lib/types'
 import type { Capabilities, DashboardData, DashboardMember } from '@/lib/dashboard'
 import {
+  computeCanvasLayout,
   deriveModuleStatus,
   isReviewableStatus,
   latestSubmissionForModule
@@ -66,8 +67,19 @@ function DashboardWorkspace({ data, capabilities }: DashboardShellProps) {
     }
   }, [])
 
-  const { team, members, tasks, submissions, currentUser, currentMembership } = data
+  const { team, modules: teamModules, members, tasks, submissions, currentUser, currentMembership } =
+    data
   const isLead = currentMembership.role === 'lead'
+
+  // Clear selections when the lead removes the selected module.
+  useEffect(() => {
+    if (selectedModule && !teamModules.some((item) => item.key === selectedModule)) {
+      setSelectedModule(null)
+    }
+    if (workspaceModule && !teamModules.some((item) => item.key === workspaceModule)) {
+      setWorkspaceModule(null)
+    }
+  }, [teamModules, selectedModule, workspaceModule])
 
   const scheduleRefresh = useCallback(() => {
     if (refreshTimer.current) window.clearTimeout(refreshTimer.current)
@@ -92,7 +104,7 @@ function DashboardWorkspace({ data, capabilities }: DashboardShellProps) {
         members.find((member) => member.user_id === payload.actorId)?.username ??
         payload.actorName
       const title = payload.taskTitle ? `“${payload.taskTitle}”` : 'a submission'
-      const moduleLabel = payload.module ? MODULES[payload.module].label : null
+      const moduleLabel = findModule(teamModules, payload.module)?.name ?? null
 
       if (payload.type === 'submission') {
         const canReview = currentMembership.role === 'lead' && Boolean(payload.submissionId)
@@ -136,7 +148,7 @@ function DashboardWorkspace({ data, capabilities }: DashboardShellProps) {
         celebrateMerge(payload.module ?? null)
       }
     },
-    [currentUser.id, members, toast, celebrateMerge, currentMembership.role]
+    [currentUser.id, members, toast, celebrateMerge, currentMembership.role, teamModules]
   )
 
   const self = useMemo(
@@ -165,12 +177,15 @@ function DashboardWorkspace({ data, capabilities }: DashboardShellProps) {
   }, [members])
 
   const tasksByModule = useMemo(() => {
-    const map: Record<ModuleKey, Task[]> = { database: [], uiux: [], api: [], prototype: [] }
+    const map: Record<string, Task[]> = {}
+    for (const module of teamModules) map[module.key] = []
     for (const task of tasks) {
-      if (isModuleKey(task.module)) map[task.module].push(task)
+      if (!isModuleKey(task.module)) continue
+      if (!map[task.module]) map[task.module] = []
+      map[task.module].push(task)
     }
     return map
-  }, [tasks])
+  }, [tasks, teamModules])
 
   const pending = useMemo<PendingReviewItem[]>(() => {
     const taskById = new Map(tasks.map((task) => [task.id, task]))
@@ -188,8 +203,8 @@ function DashboardWorkspace({ data, capabilities }: DashboardShellProps) {
       )
   }, [submissions, tasks, members])
 
-  const approvedModules = MODULE_KEYS.filter(
-    (key) => deriveModuleStatus(key, tasks, submissions) === 'approved'
+  const approvedModules = teamModules.filter(
+    (module) => deriveModuleStatus(module.key, tasks, submissions) === 'approved'
   ).length
 
   const lastMerge = useMemo(() => {
@@ -214,7 +229,7 @@ function DashboardWorkspace({ data, capabilities }: DashboardShellProps) {
         ? `https://github.com/${team.repo_owner}/${team.repo_name}`
         : null,
     approvedModules,
-    totalModules: MODULE_KEYS.length,
+    totalModules: teamModules.length,
     pendingReviews: pending.length,
     lastMergeLabel: lastMergeTask?.title ?? (lastMerge ? 'Pull request merged' : null),
     lastMergeAt: lastMerge?.updated_at ?? null,
@@ -247,10 +262,11 @@ function DashboardWorkspace({ data, capabilities }: DashboardShellProps) {
       if (outcome.decision === 'approved') {
         broadcast('review', { ...common, decision: 'approved' })
         broadcast('merge', common)
+        const mergedLabel = findModule(teamModules, outcome.module)?.name
         toast.push({
           title: `Merged ${title} into main`,
-          description: outcome.module
-            ? `${MODULES[outcome.module].label} module is updated on main.`
+          description: mergedLabel
+            ? `${mergedLabel} module is updated on main.`
             : 'The main branch is updated.',
           tone: 'success'
         })
@@ -267,12 +283,12 @@ function DashboardWorkspace({ data, capabilities }: DashboardShellProps) {
       }
       scheduleRefresh()
     },
-    [broadcast, toast, currentUser.id, currentUser.username, celebrateMerge, scheduleRefresh]
+    [broadcast, toast, currentUser.id, currentUser.username, celebrateMerge, scheduleRefresh, teamModules]
   )
 
   const handleSubmitted = useCallback(
     (outcome: SubmitOutcome) => {
-      const branch = MODULES[outcome.module].branch
+      const branch = moduleBranch(outcome.module)
       toast.push({
         title: `Submitted “${outcome.taskTitle}”`,
         description:
@@ -320,18 +336,24 @@ function DashboardWorkspace({ data, capabilities }: DashboardShellProps) {
     [toast]
   )
 
-  const modules = useMemo(() => {
-    const map = {} as Record<ModuleKey, ModuleNodeData>
-    for (const key of MODULE_KEYS) {
+  const modules = useMemo<ModuleNodeData[]>(() => {
+    const layout = computeCanvasLayout(teamModules.map((module) => module.key))
+    return teamModules.map((item) => {
+      const key = item.key
       const member = memberByModule[key] ?? null
       const latestSubmission = latestSubmissionForModule(key, tasks, submissions)
       const canReview =
         isLead && latestSubmission !== null && isReviewableStatus(latestSubmission.status)
-      map[key] = {
+      return {
         module: key,
+        label: item.name,
+        color: item.color,
+        branch: moduleBranch(key),
+        hubHandle: layout.hubHandles[key] ?? 'n',
+        handleSide: layout.handleSides[key] ?? 'left',
         member,
         status: deriveModuleStatus(key, tasks, submissions),
-        tasks: tasksByModule[key],
+        tasks: tasksByModule[key] ?? [],
         latestSubmission,
         presence: member ? presence[member.user_id] ?? null : null,
         isSelf: member?.user_id === currentUser.id,
@@ -345,9 +367,9 @@ function DashboardWorkspace({ data, capabilities }: DashboardShellProps) {
         onReview: latestSubmission ? () => openReview(latestSubmission.id) : undefined,
         onManage: openTeam
       }
-    }
-    return map
+    })
   }, [
+    teamModules,
     memberByModule,
     tasksByModule,
     tasks,

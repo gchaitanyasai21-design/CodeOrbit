@@ -15,7 +15,7 @@ import {
   type CheckRunInfo
 } from '@/lib/github'
 import { evaluateChecks, type CheckRecord, type CheckStatus, type IntegrationFileRecord } from '@/lib/integration'
-import { isModuleKey, MODULES, type ModuleKey } from '@/lib/types'
+import { isModuleKey } from '@/lib/types'
 
 // The AI call, git push and check polling can take longer than the default timeout.
 export const maxDuration = 60
@@ -178,11 +178,19 @@ export async function POST(request: Request) {
     }
   }
 
-  const { data: team } = await supabase
-    .from('teams')
-    .select('repo_owner, repo_name')
-    .eq('id', submission.team_id)
-    .maybeSingle()
+  const [{ data: team }, { data: moduleRow }] = await Promise.all([
+    supabase
+      .from('teams')
+      .select('repo_owner, repo_name')
+      .eq('id', submission.team_id)
+      .maybeSingle(),
+    supabase
+      .from('team_modules')
+      .select('name')
+      .eq('team_id', submission.team_id)
+      .eq('key', task.module)
+      .maybeSingle()
+  ])
 
   const repo = team ? repoRefFromTeam(team) : null
   if (!repo) {
@@ -207,7 +215,8 @@ export async function POST(request: Request) {
     })
   }
 
-  const moduleKey: ModuleKey = isModuleKey(task.module) ? task.module : 'api'
+  const moduleKey = task.module
+  const moduleLabel = moduleRow?.name ?? task.module
   const branchName = `integration/${moduleKey}-${submission.id.slice(0, 8)}`
 
   try {
@@ -222,7 +231,7 @@ export async function POST(request: Request) {
     const plan = await adaptCode({
       taskTitle: task.title,
       taskDescription: task.description,
-      moduleLabel: isModuleKey(task.module) ? MODULES[task.module].label : task.module,
+      moduleLabel,
       repoLabel: `${repo.owner}/${repo.repo}`,
       baseBranch,
       repoPaths,
@@ -324,7 +333,7 @@ export async function POST(request: Request) {
         body: [
           `## AI integration: ${task.title}`,
           '',
-          `Module: **${isModuleKey(task.module) ? MODULES[task.module].label : task.module}**`,
+          `Module: **${moduleLabel}**`,
           `Adapted for \`${baseBranch}\` by the CodeOrbit AI integration agent.`,
           submission.pr_url ? `Original pull request: ${submission.pr_url}` : '',
           '',

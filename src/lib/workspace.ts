@@ -42,6 +42,8 @@ export function defaultFilePath(module: ModuleKey): string {
       return 'src/api/handler.ts'
     case 'prototype':
       return 'docs/prototype.md'
+    default:
+      return `src/${module}/index.ts`
   }
 }
 
@@ -58,6 +60,8 @@ export function starterContent(module: ModuleKey, taskTitle: string): string {
       return `// ${title}\n// Implement the route handler or service here.\n\nexport async function handler(request: Request) {\n  const url = new URL(request.url)\n  return Response.json({ ok: true, path: url.pathname })\n}\n`
     case 'prototype':
       return `# ${title}\n\n## Goal\n\n## User flow\n\n1. \n\n## Notes\n\n`
+    default:
+      return `// ${title}\n// Module: ${module}\n// Write the code for this task here.\n\nexport const task = ${JSON.stringify(title)}\n`
   }
 }
 

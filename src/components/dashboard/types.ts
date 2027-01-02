@@ -1,6 +1,6 @@
 import type { Edge, Node } from '@xyflow/react'
 import type { ModuleKey, Task } from '@/lib/types'
-import type { ModuleStatus } from '@/lib/canvas'
+import type { HubHandle, ModuleStatus } from '@/lib/canvas'
 import type { PresenceMeta } from '@/lib/realtime'
 import type { DashboardMember, DashboardSubmission } from '@/lib/dashboard'
 
@@ -18,6 +18,11 @@ export type HubNodeData = {
 
 export type ModuleNodeData = {
   module: ModuleKey
+  label: string
+  color: string
+  branch: string
+  hubHandle: HubHandle
+  handleSide: 'left' | 'right'
   member: DashboardMember | null
   status: ModuleStatus
   tasks: Task[]

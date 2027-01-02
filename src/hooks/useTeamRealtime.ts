@@ -169,6 +169,16 @@ export function useTeamRealtime({
         },
         () => onDbChangeRef.current()
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'team_modules',
+          filter: `team_id=eq.${teamId}`
+        },
+        () => onDbChangeRef.current()
+      )
       .subscribe((subscriptionStatus) => {
         if (cancelled) return
         const ready = subscriptionStatus === 'SUBSCRIBED'

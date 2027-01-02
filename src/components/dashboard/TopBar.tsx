@@ -1,10 +1,12 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Logo } from '@/components/Logo'
 import { CopyButton } from '@/components/CopyButton'
 import { RelativeTime } from '@/components/RelativeTime'
-import { MODULES, type ModuleKey } from '@/lib/types'
+import { findModule, MAX_TEAM_MEMBERS } from '@/lib/types'
 import type { Capabilities, DashboardData, DashboardMember, DashboardSubmission } from '@/lib/dashboard'
 import type { Task } from '@/lib/types'
 import { PRESENCE_STYLES, type PresenceMeta } from '@/lib/realtime'
@@ -37,10 +39,16 @@ export function TopBar({
   onOpenActivity,
   onReview
 }: TopBarProps) {
+  const router = useRouter()
   const { team, members, currentUser, currentMembership } = data
   const isLead = currentMembership.role === 'lead'
   const [bellOpen, setBellOpen] = useState(false)
   const bellRef = useRef<HTMLDivElement>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [confirmAction, setConfirmAction] = useState<'leave' | 'delete' | null>(null)
+  const [teamBusy, setTeamBusy] = useState(false)
+  const [teamError, setTeamError] = useState<string | null>(null)
 
   const repoLabel =
     team.repo_owner && team.repo_name ? `${team.repo_owner}/${team.repo_name}` : null
@@ -67,6 +75,56 @@ export function TopBar({
       window.removeEventListener('keydown', handleKey)
     }
   }, [bellOpen])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    function handlePointer(event: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setMenuOpen(false)
+        setConfirmAction(null)
+        setTeamError(null)
+      }
+    }
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setMenuOpen(false)
+        setConfirmAction(null)
+        setTeamError(null)
+      }
+    }
+    window.addEventListener('mousedown', handlePointer)
+    window.addEventListener('keydown', handleKey)
+    return () => {
+      window.removeEventListener('mousedown', handlePointer)
+      window.removeEventListener('keydown', handleKey)
+    }
+  }, [menuOpen])
+
+  async function runTeamAction(action: 'leave' | 'delete') {
+    if (teamBusy) return
+    setTeamBusy(true)
+    setTeamError(null)
+    try {
+      const response = await fetch(
+        action === 'delete' ? `/api/teams/${team.id}` : `/api/teams/${team.id}/leave`,
+        { method: action === 'delete' ? 'DELETE' : 'POST' }
+      )
+      const payload = (await response.json().catch(() => ({}))) as { error?: string }
+      if (!response.ok) {
+        setTeamError(
+          typeof payload.error === 'string' ? payload.error : 'Could not update the team.'
+        )
+        return
+      }
+      setMenuOpen(false)
+      router.push('/teams')
+      router.refresh()
+    } catch {
+      setTeamError('Network error. Try again.')
+    } finally {
+      setTeamBusy(false)
+    }
+  }
 
   return (
     <header className="glass relative z-30 shrink-0 border-b border-white/[0.06]">
@@ -230,9 +288,7 @@ export function TopBar({
                             </p>
                             <p className="mt-0.5 text-[11px] text-slate-500">
                               @{author?.username ?? 'member'} ·{' '}
-                              {task && task.module in MODULES
-                                ? MODULES[task.module as ModuleKey].label
-                                : 'module'}{' '}
+                              {findModule(data.modules, task?.module)?.name ?? 'module'}{' '}
                               · <RelativeTime iso={submission.created_at} />
                             </p>
                           </div>
@@ -279,6 +335,120 @@ export function TopBar({
               Sign out
             </button>
           </form>
+
+          {/* Team menu */}
+          <div ref={menuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen((open) => !open)
+                setConfirmAction(null)
+                setTeamError(null)
+              }}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-label="Team options"
+              title="Team options"
+              className="rounded-xl border border-white/10 bg-white/[0.03] p-2 text-slate-300 transition hover:border-white/20 hover:text-white"
+            >
+              <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4" aria-hidden="true">
+                <circle cx="5" cy="12" r="1.7" />
+                <circle cx="12" cy="12" r="1.7" />
+                <circle cx="19" cy="12" r="1.7" />
+              </svg>
+            </button>
+
+            {menuOpen && (
+              <div className="animate-fade-up absolute right-0 top-full z-50 mt-2 w-[min(300px,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-white/10 bg-ink-900/95 shadow-2xl backdrop-blur-xl">
+                <div className="border-b border-white/[0.06] px-4 py-2.5">
+                  <p className="truncate text-xs font-semibold text-white">{team.name}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {members.length} of {MAX_TEAM_MEMBERS} seats used
+                  </p>
+                </div>
+
+                {confirmAction ? (
+                  <div className="px-4 py-3">
+                    <p className="text-xs leading-relaxed text-slate-300">
+                      {confirmAction === 'delete'
+                        ? `Delete “${team.name}”? All tasks, submissions and modules are removed.`
+                        : `Leave “${team.name}”? You lose access until you join again.`}
+                    </p>
+                    {teamError && (
+                      <p className="mt-2 rounded-lg border border-status-red/25 bg-status-red/10 px-2.5 py-1.5 text-[11px] text-status-red">
+                        {teamError}
+                      </p>
+                    )}
+                    <div className="mt-2.5 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runTeamAction(confirmAction === 'delete' ? 'delete' : 'leave')
+                        }
+                        disabled={teamBusy}
+                        className="rounded-lg border border-status-red/40 bg-status-red/10 px-3 py-1.5 text-[11px] font-semibold text-status-red transition hover:bg-status-red/20 disabled:opacity-60"
+                      >
+                        {teamBusy
+                          ? 'Working…'
+                          : confirmAction === 'delete'
+                            ? 'Delete team'
+                            : 'Leave team'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmAction(null)
+                          setTeamError(null)
+                        }}
+                        disabled={teamBusy}
+                        className="rounded-lg border border-white/10 px-3 py-1.5 text-[11px] text-slate-300 transition hover:border-white/20 hover:text-white disabled:opacity-60"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="py-1.5">
+                    <Link
+                      href="/teams"
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-4 py-2.5 text-xs text-slate-200 transition hover:bg-white/[0.05] hover:text-white"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4 text-slate-400" aria-hidden="true">
+                        <path
+                          d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM20 8v6M17 11h6"
+                          stroke="currentColor"
+                          strokeWidth="1.7"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      My teams
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmAction(isLead ? 'delete' : 'leave')
+                        setTeamError(null)
+                      }}
+                      className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-xs text-status-red transition hover:bg-status-red/10"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4" aria-hidden="true">
+                        <path
+                          d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"
+                          stroke="currentColor"
+                          strokeWidth="1.7"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      {isLead ? 'Delete team' : 'Leave team'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </header>

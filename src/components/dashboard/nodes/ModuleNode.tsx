@@ -2,18 +2,14 @@
 
 import { memo } from 'react'
 import { Handle, Position, type NodeProps } from '@xyflow/react'
-import { MODULES } from '@/lib/types'
-import {
-  MODULE_HANDLE_SIDE,
-  MODULE_STATUS_META
-} from '@/lib/canvas'
+import { MODULE_STATUS_META } from '@/lib/canvas'
 import { PRESENCE_STYLES } from '@/lib/realtime'
 import { MemberAvatar } from '../MemberAvatar'
 import { ModuleGlyph } from '../ModuleGlyph'
 import type { ModuleFlowNode } from '../types'
 
 function ModuleNodeComponent({ data }: NodeProps<ModuleFlowNode>) {
-  const meta = MODULES[data.module]
+  const meta = { label: data.label, color: data.color, branch: data.branch }
   const statusMeta = MODULE_STATUS_META[data.status]
   const presenceStyle = PRESENCE_STYLES[data.presence?.status ?? 'offline']
   const isWorking = data.presence?.status === 'working'
@@ -37,7 +33,7 @@ function ModuleNodeComponent({ data }: NodeProps<ModuleFlowNode>) {
       <Handle
         id="out"
         type="source"
-        position={MODULE_HANDLE_SIDE[data.module] === 'right' ? Position.Right : Position.Left}
+        position={data.handleSide === 'right' ? Position.Right : Position.Left}
       />
 
       {isWorking && (

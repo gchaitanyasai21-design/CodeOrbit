@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { apiError, readJson, requireUser } from '@/lib/api'
+import { isGitHubConfigured, toGitHubErrorPayload, verifyRepo } from '@/lib/github'
 
 const REPO_PART = /^[A-Za-z0-9_.-]{1,100}$/
 
@@ -17,8 +18,6 @@ function errorMessage(code: string): string {
   switch (code) {
     case 'not_authenticated':
       return 'You must sign in first.'
-    case 'already_in_team':
-      return 'You are already in a team.'
     case 'invalid_team_name':
       return 'Team name must be 2–60 characters.'
     default:
@@ -53,6 +52,26 @@ export async function POST(request: Request) {
     return apiError('Check the highlighted fields.', 400, { code: 'invalid_fields', fields })
   }
 
+  // Check the repository before saving, so a wrong name gives a clear message.
+  if (isGitHubConfigured()) {
+    try {
+      const info = await verifyRepo({ owner, repo })
+      if (!info.canPush) {
+        return apiError(
+          `The GitHub token can read ${owner}/${repo}, but it can not push. Pick a repository with write access.`,
+          403,
+          { code: 'repo_no_write', fields: { repo_name: 'No write access to this repository.' } }
+        )
+      }
+    } catch (cause) {
+      const gh = toGitHubErrorPayload(cause)
+      return apiError(gh.message, gh.status, {
+        code: gh.code,
+        fields: { repo_name: gh.message }
+      })
+    }
+  }
+
   const { data, error } = await supabase.rpc('create_team', {
     p_name: teamName,
     p_repo_owner: owner,
@@ -61,7 +80,7 @@ export async function POST(request: Request) {
 
   if (error) {
     const code = error.message.trim()
-    const status = code === 'already_in_team' ? 409 : code.startsWith('invalid') ? 400 : 500
+    const status = code.startsWith('invalid') ? 400 : 500
     return apiError(errorMessage(code), status, { code: code || 'create_team_failed' })
   }
 
